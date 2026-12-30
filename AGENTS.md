@@ -59,6 +59,7 @@ cd server && npm run dev
 cd client && npm run dev
 cd server && npm run typecheck && npm run build && npm test
 cd client && npm run typecheck && npm run build && npm test
+cd client && npm run e2e   # нужны npm ci в обеих частях и npx playwright install chromium
 ```
 
 ## ENV
