@@ -115,7 +115,8 @@ export function getUsageInfo(userId: number, plan: Plan, now: number): UsageInfo
   const resetAt = exhausted
     ? resetAtIso(getUserUsageRowsSince(userId, since), spentUsd, limitUsd)
     : null;
-  const percent = Math.min(100, Math.floor((spentUsd / limitUsd) * 100));
+  // Небольшая поправка на ошибку двоичной арифметики (например, 0.011 / 0.05 * 100 = 21.999…).
+  const percent = Math.min(100, Math.floor((spentUsd / limitUsd) * 100 + 1e-9));
 
   return { plan, percent, resetAt };
 }
