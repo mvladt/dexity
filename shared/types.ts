@@ -43,3 +43,16 @@ export type SSEEvent =
   | { type: 'delta'; index: number; delta: string }
   | { type: 'done'; message: Message; chatTitle?: string }
   | { type: 'error'; code: 'rate_limit' | 'moderation' | 'server'; message: string };
+
+export type Plan = 'free' | 'pro';
+
+export interface UsageInfo {
+  plan: Plan;
+  percent: number;
+  resetAt: string | null;
+}
+
+export type LimitErrorResponse =
+  | { code: 'limit'; error: string; resetAt: string }
+  | { code: 'busy'; error: string }
+  | { code: 'unavailable'; error: string };

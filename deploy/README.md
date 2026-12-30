@@ -41,6 +41,9 @@ CI-гейт (`ci.yml`, typecheck + build) прогоняется отдельн�
 - `DATABASE_PATH=./data/db.sqlite3`
 - `SMTP_USER`, `SMTP_PASSWORD` — обязательны в production (отправитель `Dexity <SMTP_USER>`)
 - `SMTP_HOST` — необязателен, по умолчанию `smtp.yandex.ru` (порт 465, TLS)
+- `LIMIT_FREE_USD` — лимит Free за 5 часов в долларах (по умолчанию `0.05`)
+- `LIMIT_PRO_USD` — лимит Pro за 5 часов в долларах (по умолчанию `0.5`)
+- `LIMIT_TOTAL_USD` — общий предохранитель сервиса за 5 часов в долларах (по умолчанию `1`)
 
 В production без SMTP-настроек сервер не стартует. `ACCESS_TOKEN`, `CORS_ORIGIN` и
 `VITE_API_URL` больше не используются: клиент ходит на тот же origin через `/api`, а сессия
@@ -101,6 +104,17 @@ ssh dexity@188.225.37.62 "
   sudo systemctl restart dexity-server
 "
 ```
+
+## Тариф пользователя
+
+Переключение происходит сразу, без перезапуска сервиса. Запускать строго от пользователя `dexity`:
+от `root` SQLite создаст файлы WAL с чужим владельцем и сломает сервис.
+
+```bash
+sudo -u dexity sh -c 'cd /srv/dexity/current/server && npm run plan -- user@example.com pro'
+```
+
+Вместо `pro` можно указать `free`. Локально: `cd server && npm run build && npm run plan -- user@example.com pro`.
 
 ## Логи
 

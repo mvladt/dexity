@@ -497,6 +497,7 @@ test('все защищённые маршруты без cookie отвечаю�
     { path: '/api/chats/1', method: 'DELETE' },
     { path: '/api/chats/1/messages', method: 'GET' },
     { path: '/api/chats/1/messages/stream', method: 'POST', body: { content: 'x' } },
+    { path: '/api/usage', method: 'GET' },
   ];
 
   for (const c of cases) {

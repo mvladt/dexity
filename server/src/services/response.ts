@@ -1,6 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import type { SSEEvent } from '../../../shared/types.js';
 import { streamResponse } from './llm.js';
+import type { TokenUsage } from './usage.js';
 import {
   itemToPart,
   reasoningText,
@@ -48,6 +49,11 @@ function textPartOf(item: DeepSeekItem): any | null {
   return null;
 }
 
+export interface StreamOutcome {
+  started: boolean;
+  usage: TokenUsage | null;
+}
+
 /** Читает поток DeepSeek, шлёт SSE клиенту и копит элементы output в items. */
 export async function runResponseStream(params: {
   instructions: string;
@@ -55,11 +61,13 @@ export async function runResponseStream(params: {
   signal: AbortSignal;
   raw: ServerResponse;
   items: Map<number, DeepSeekItem>;
+  outcome: StreamOutcome;
 }): Promise<DeepSeekItem[] | null> {
-  const { instructions, input, signal, raw, items } = params;
+  const { instructions, input, signal, raw, items, outcome } = params;
   let finalOutput: DeepSeekItem[] | null = null;
 
   for await (const event of streamResponse({ instructions, input, signal })) {
+    outcome.started = true;
     if (signal.aborted) break;
 
     if (event.type === 'response.output_item.added' || event.type === 'response.output_item.done') {
@@ -93,8 +101,10 @@ export async function runResponseStream(params: {
       if (mapped) writeSSE(raw, { type: 'part', index: idx, part: mapped });
     } else if (event.type === 'response.completed' || event.type === 'response.incomplete') {
       finalOutput = Array.isArray(event.response?.output) ? event.response.output : [];
+      outcome.usage = event.response?.usage ?? null;
       break;
     } else if (event.type === 'response.failed' || event.type === 'error') {
+      if (event.response?.usage) outcome.usage = event.response.usage;
       throw new StreamFailedError(
         event.response?.error ?? event.error ?? { type: event.type },
       );

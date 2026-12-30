@@ -5,6 +5,7 @@ export function migrate(db: DatabaseSync) {
     CREATE TABLE IF NOT EXISTS users (
       id         INTEGER PRIMARY KEY AUTOINCREMENT,
       email      TEXT    NOT NULL UNIQUE,
+      plan       TEXT    NOT NULL DEFAULT 'free' CHECK(plan IN ('free', 'pro')),
       created_at TEXT    NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -25,8 +26,6 @@ export function migrate(db: DatabaseSync) {
       expires_at INTEGER NOT NULL,
       attempts   INTEGER NOT NULL DEFAULT 0
     );
-
-    CREATE INDEX IF NOT EXISTS idx_login_codes_email ON login_codes(email);
 
     CREATE TABLE IF NOT EXISTS email_sends (
       id      INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -56,5 +55,15 @@ export function migrate(db: DatabaseSync) {
 
     CREATE INDEX IF NOT EXISTS idx_messages_chat_id ON messages(chat_id);
     CREATE INDEX IF NOT EXISTS idx_chats_user_id    ON chats(user_id);
+
+    CREATE TABLE IF NOT EXISTS usage_events (
+      id         INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      cost_usd   REAL    NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_usage_events_user_created ON usage_events(user_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_usage_events_created_at   ON usage_events(created_at);
   `);
 }
