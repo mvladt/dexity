@@ -80,8 +80,8 @@ export function useConversation({ onCreated, onReplyEnd, onNotFound, onRejected 
     if (!session?.stream) return;
     session.stream.abort();
     session.stream = null;
-    // Сервер сохраняет оборванный ответ и называет чат уже после разрыва соединения,
-    // поэтому список чатов перечитываем не сразу.
+    // Сервер сохраняет оборванный ответ и списывает расход уже после разрыва соединения,
+    // поэтому список чатов и расход перечитываем не сразу.
     setTimeout(onReplyEnd, 1000);
   };
 

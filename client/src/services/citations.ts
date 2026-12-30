@@ -8,13 +8,6 @@ export interface Source {
   title: string;
 }
 
-// Кусок markdown, внутрь которого вставлять нельзя. drop — и вынести цитату некуда.
-interface Range {
-  start: number;
-  end: number;
-  drop?: boolean;
-}
-
 // Только http(s); то, что сломало бы markdown-ссылку или таблицу, кодируем.
 function safeUrl(url: string): string | null {
   try {
@@ -51,93 +44,46 @@ export function citedSources(parts: Part[]): Source[] {
   return [...found.values()];
 }
 
-function findAll(text: string, pattern: RegExp, drop?: boolean): Range[] {
-  return [...text.matchAll(pattern)].map((m) => ({
-    start: m.index,
-    end: m.index + m[0].length,
-    drop,
-  }));
-}
+// Куски markdown, внутрь которых номер ставить нельзя. block и open (блок кода
+// и оборванные потоком код или ссылка) не годятся и в качестве соседа справа.
+const PROTECTED = new RegExp(
+  [
+    /(?<block>^[ \t]*(?<fence>```+|~~~+).*(?:\n(?![ \t]*\k<fence>).*)*(?:\n[ \t]*\k<fence>[`~]*)?)/,
+    /(?<tick>`+).*?[^`\n]\k<tick>(?!`)/,
+    /!?\[(?:[^[\]\n]|\[[^[\]\n]*\])*\]\((?:[^()\n]|\([^()\n]*\))*\)/,
+    /<https?:[^>\s]*>/,
+    /(?<url>https?:\/\/[^\s<>"'`|\]]*[^\s<>"'`|\].,;:!?)*_~])/,
+    /(?<open>`.*|\[[^[\]\n]*(?:\]\([^)\n]*)?$)/,
+  ]
+    .map((pattern) => pattern.source)
+    .join('|'),
+  'gm',
+);
+// Пробелы, цитата, край таблицы и маркер списка или заголовка в начале строки.
+const LINE_PREFIX = /^[\s>|]*(?:(?:[-*+]|\d+[.)]|#{1,6})\s)?/;
+// Номер не разрывает слово, число и пару ** или __: дальше пробел, край ячейки или конец фразы.
+const BOUNDARY = /$|[\s|]|[.,;:!?…»")\]](?=$|[\s|.,;:!?…»")\]*_~<])/y;
 
-function blank(text: string, ranges: Range[]): string {
-  return ranges.reduce(
-    (result, { start, end }) =>
-      result.slice(0, start) + result.slice(start, end).replace(/[^\n]/g, ' ') + result.slice(end),
-    text,
-  );
-}
+// Место для номера: один раз отступаем назад через пробелы и край ячейки, дальше
+// идём только вперёд до конца строки. Не нашлось — номера в тексте не будет.
+function markerPosition(text: string, end: number, blocked: Set<number>): number | null {
+  let from = end;
+  while (from > 0 && /[\s|]/.test(text[from - 1])) from--;
+  if (from === 0) return null;
 
-function protectedRanges(text: string): Range[] {
-  // Блоки кода, в том числе ещё не закрытый во время потока.
-  const blocks = findAll(
-    text,
-    /^[ \t]*(`{3,}|~{3,})[^\n]*(?:\n(?![ \t]*\1)[^\n]*)*(?:\n[ \t]*\1[`~]*)?/gm,
-    true,
-  );
-  const outside = blank(text, blocks);
-  const code = findAll(outside, /(`+)[^\n]*?[^`\n]\1(?!`)/g);
-  const prose = blank(outside, code);
-  return [
-    ...blocks,
-    ...code,
-    // Незакрытые код и ссылка — так выглядит конец потока.
-    ...findAll(prose, /`[^\n]*/g, true),
-    ...findAll(prose, /\[[^[\]\n]*(?:\]\([^)\n]*)?$/gm, true),
-    ...findAll(prose, /!?\[(?:[^[\]\n]|\[[^[\]\n]*\])*\]\((?:[^()\n]|\([^()\n]*\))*\)/g),
-    ...findAll(prose, /<https?:[^>\s]*>/g),
-    ...findAll(prose, /https?:\/\/[^\s<>"'`|\]]*[^\s<>"'`|\].,;:!?)*_~]/g),
-  ];
-}
+  const lineStart = text.lastIndexOf('\n', from - 1) + 1;
+  const lineEnd = `${text}\n`.indexOf('\n', from);
+  const line = text.slice(lineStart, lineEnd);
+  // Перед номером в строке нужен текст: иначе сломаются список, заголовок, разделитель таблицы.
+  const prefix = LINE_PREFIX.exec(line)![0].length;
+  const word = line.slice(prefix).search(/[\p{L}\p{N}]/u);
+  if (word < 0) return null;
 
-// Можно ли вставить цитату здесь, не разорвав слово, число или пару ** и __.
-function isBoundary(text: string, pos: number): boolean {
-  const punctuation = /[.,;:!?…»")\]]+(?=$|[\s*_~|<])/y;
-  punctuation.lastIndex = pos;
-  return pos >= text.length || /[\s|]/.test(text[pos]) || punctuation.test(text);
-}
-
-// Ближайшее к концу цитаты место, где номер не ломает разметку; null — такого нет.
-function markerPosition(text: string, end: number, ranges: Range[]): number | null {
-  let pos = end;
-  for (;;) {
-    while (pos > 0 && /\s/.test(text[pos - 1])) pos--;
-    if (pos === 0) return null;
-
-    const inside = ranges.filter((r) => r.start < pos && (pos < r.end || (r.drop && pos === r.end)));
-    if (inside.some((r) => r.drop)) return null;
-    if (inside.length > 0) {
-      pos = Math.max(...inside.map((r) => r.end));
-      continue;
-    }
-
-    // Сразу после открывающих ** — встаём перед ними.
-    const opening = /(?:^|[\s(«"])([*_~]+)$/.exec(text.slice(0, pos));
-    if (opening && pos < text.length && !/\s/.test(text[pos])) {
-      pos -= opening[1].length;
-      continue;
-    }
-    if (!isBoundary(text, pos)) {
-      pos++;
-      continue;
-    }
-
-    const lineStart = text.lastIndexOf('\n', pos - 1) + 1;
-    const line = text.slice(lineStart).split('\n', 1)[0];
-    const head = text.slice(lineStart, pos);
-    // После голого маркера списка, цитаты или заголовка и в разделителе таблицы
-    // номер сломал бы разметку — переносим на конец предыдущей строки.
-    if (/^\s*(?:(?:[-*+>|]|\d+[.)]|#{1,6})\s*)*$/.test(head) || /^[\s|:]*-[\s|:-]*$/.test(line)) {
-      if (lineStart === 0) return null;
-      pos = lineStart - 1;
-      continue;
-    }
-    // Конец строки таблицы: номер остаётся в последней ячейке.
-    if (line.trimStart().startsWith('|') && text[pos - 1] === '|' && text[pos - 2] !== '\\') {
-      pos--;
-      continue;
-    }
-    return pos;
+  for (let pos = Math.max(from, lineStart + prefix + word + 1); pos <= lineEnd; pos++) {
+    BOUNDARY.lastIndex = pos;
+    if (!blocked.has(pos) && text[pos - 1] !== '\\' && BOUNDARY.test(text)) return pos;
   }
+  return null;
 }
 
 // Вставляет номера после процитированных фрагментов. start и end приходят
@@ -151,14 +97,22 @@ export function insertCitations(
   if (citations.length === 0) return text;
   const byUrl = new Map(sources.map((s) => [s.url, s]));
   const chars = Array.from(text);
-  const ranges = protectedRanges(text);
-  const places = new Map<number, Set<Source>>();
+  const blocked = new Set<number>();
+  const urlEnds = new Set<number>();
+  for (const match of text.matchAll(PROTECTED)) {
+    const { block, open, url } = match.groups!;
+    const end = match.index + match[0].length;
+    for (let pos = match.index + 1; pos < end; pos++) blocked.add(pos);
+    if (block || open) blocked.add(end);
+    if (url) urlEnds.add(end);
+  }
 
+  const places = new Map<number, Set<Source>>();
   for (const citation of citations) {
     const source = byUrl.get(safeUrl(citation.url) ?? '');
     // Во время потока аннотация может опережать текст.
     if (!source || citation.end > chars.length) continue;
-    const pos = markerPosition(text, chars.slice(0, citation.end).join('').length, ranges);
+    const pos = markerPosition(text, chars.slice(0, citation.end).join('').length, blocked);
     if (pos === null) continue;
     places.set(pos, (places.get(pos) ?? new Set()).add(source));
   }
@@ -167,7 +121,7 @@ export function insertCitations(
   for (const [pos, group] of [...places].sort(([a], [b]) => b - a)) {
     const numbers = [...group].sort((a, b) => a.n - b.n).map(marker).join('');
     // Номер не должен приклеиться к голому адресу или превратиться в картинку.
-    const glued = text[pos - 1] === '!' || ranges.some((r) => r.end === pos && text.startsWith('http', r.start));
+    const glued = text[pos - 1] === '!' || urlEnds.has(pos);
     result = result.slice(0, pos) + (glued ? ' ' : '') + numbers + result.slice(pos);
   }
   return result;
