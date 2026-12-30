@@ -21,6 +21,6 @@
 
 /* Сообщения об отказе висят сверху: снизу они закрывали поле ввода с возвращённым текстом. */
 .g-toaster {
-  inset-block-start: var(--g-spacing-12);
+  inset-block-start: calc(var(--g-spacing-10) + var(--g-spacing-5));
   inset-block-end: auto;
 }
