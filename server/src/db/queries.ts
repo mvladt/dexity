@@ -13,15 +13,12 @@ export interface MessageRow {
   chatId: number;
   role: 'user' | 'assistant';
   content: string;
-  thinking: string | null;
-  toolData: string | null;
-  promptTokens: number | null;
-  completionTokens: number | null;
+  output: string | null;
   createdAt: string;
 }
 
 const CHAT_COLUMNS = `id, user_id AS userId, title, created_at AS createdAt, updated_at AS updatedAt`;
-const MESSAGE_COLUMNS = `id, chat_id AS chatId, role, content, thinking, tool_data AS toolData, prompt_tokens AS promptTokens, completion_tokens AS completionTokens, created_at AS createdAt`;
+const MESSAGE_COLUMNS = `id, chat_id AS chatId, role, content, output, created_at AS createdAt`;
 
 export function listChats(userId: number): ChatRow[] {
   return sqlite
@@ -61,40 +58,22 @@ export function retitleChat(id: number, title: string): void {
 
 export function listMessages(chatId: number): MessageRow[] {
   return sqlite
-    .prepare(`SELECT ${MESSAGE_COLUMNS} FROM messages WHERE chat_id = ? ORDER BY created_at ASC`)
+    .prepare(`SELECT ${MESSAGE_COLUMNS} FROM messages WHERE chat_id = ? ORDER BY id ASC`)
     .all(chatId) as unknown as MessageRow[];
-}
-
-export function recentMessages(chatId: number, limit: number): MessageRow[] {
-  return sqlite
-    .prepare(`SELECT ${MESSAGE_COLUMNS} FROM messages WHERE chat_id = ? ORDER BY created_at DESC LIMIT ?`)
-    .all(chatId, limit) as unknown as MessageRow[];
 }
 
 export function insertUserMessage(chatId: number, content: string): void {
   sqlite.prepare(`INSERT INTO messages (chat_id, role, content) VALUES (?, 'user', ?)`).run(chatId, content);
 }
 
-export function insertAssistantMessage(params: {
-  chatId: number;
-  content: string;
-  thinking: string | null;
-  toolData: string | null;
-  promptTokens: number | null;
-  completionTokens: number | null;
-}): number {
-  const row = sqlite
+export function insertAssistantMessage(
+  chatId: number,
+  output: string,
+): { id: number; createdAt: string } {
+  return sqlite
     .prepare(
-      `INSERT INTO messages (chat_id, role, content, thinking, tool_data, prompt_tokens, completion_tokens)
-       VALUES (?, 'assistant', ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO messages (chat_id, role, output) VALUES (?, 'assistant', ?)
+       RETURNING id, created_at AS createdAt`,
     )
-    .get(
-      params.chatId,
-      params.content,
-      params.thinking,
-      params.toolData,
-      params.promptTokens,
-      params.completionTokens,
-    ) as { id: number };
-  return row.id;
+    .get(chatId, output) as unknown as { id: number; createdAt: string };
 }

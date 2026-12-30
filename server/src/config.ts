@@ -4,11 +4,10 @@ const isProd = process.env.NODE_ENV === 'production';
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(3001),
-  NODE_ENV: z.enum(['development', 'production']).default('development'),
+  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   ACCESS_TOKEN: z.string().min(1),
-  YC_FOLDER_ID: z.string().min(1),
-  YC_API_KEY: z.string().min(1),
-  MODEL_ID: z.string().min(1),
+  DEEPSEEK_API_KEY: z.string().min(1),
+  DEEPSEEK_BASE_URL: z.string().url().default('https://api.deepseek.com'),
   DATABASE_PATH: z.string().min(1),
   CORS_ORIGIN: isProd ? z.string().url().optional() : z.string().url(),
 });
