@@ -269,8 +269,8 @@ export default function ChatPage({ email }: { email: string }) {
           </Text>
         </Dialog.Body>
         <Dialog.Footer
-          preset="danger"
           textButtonApply="Удалить"
+          propsButtonApply={{ view: 'outlined-danger' }}
           textButtonCancel="Отмена"
           onClickButtonApply={() => confirm.answer(true)}
           onClickButtonCancel={() => confirm.answer(false)}
