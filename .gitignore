@@ -10,3 +10,4 @@ logs/
 current.yml
 
 *.local
+test-results/
