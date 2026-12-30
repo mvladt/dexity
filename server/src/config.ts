@@ -2,15 +2,34 @@ import { z } from 'zod';
 
 const isProd = process.env.NODE_ENV === 'production';
 
-const envSchema = z.object({
-  PORT: z.coerce.number().int().positive().default(3001),
-  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-  ACCESS_TOKEN: z.string().min(1),
-  DEEPSEEK_API_KEY: z.string().min(1),
-  DEEPSEEK_BASE_URL: z.string().url().default('https://api.deepseek.com'),
-  DATABASE_PATH: z.string().min(1),
-  CORS_ORIGIN: isProd ? z.string().url().optional() : z.string().url(),
-});
+const envSchema = z
+  .object({
+    PORT: z.coerce.number().int().positive().default(3000),
+    NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+    DEEPSEEK_API_KEY: z.string().min(1),
+    DEEPSEEK_BASE_URL: z.string().url().default('https://api.deepseek.com'),
+    DATABASE_PATH: z.string().min(1),
+    SMTP_USER: z.string().min(1).optional(),
+    SMTP_PASSWORD: z.string().min(1).optional(),
+    SMTP_HOST: z.string().min(1).default('smtp.yandex.ru'),
+  })
+  .superRefine((data, ctx) => {
+    const hasUser = Boolean(data.SMTP_USER);
+    const hasPassword = Boolean(data.SMTP_PASSWORD);
+    if (isProd && (!hasUser || !hasPassword)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['SMTP_USER'],
+        message: 'SMTP_USER и SMTP_PASSWORD обязательны в production',
+      });
+    } else if (hasUser !== hasPassword) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['SMTP_PASSWORD'],
+        message: 'SMTP_USER и SMTP_PASSWORD задаются вместе',
+      });
+    }
+  });
 
 const parsed = envSchema.safeParse(process.env);
 if (!parsed.success) {

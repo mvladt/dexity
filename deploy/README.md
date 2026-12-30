@@ -10,7 +10,7 @@ Immutable-артефакт: сборка происходит в CI, на сер
 без параметров). `.github/workflows/deploy.yml` делает всё сам: собирает `server`+`client`,
 синкает артефакты в новый `releases/<sha>`, атомарно переключает симлинк `current`, перезапускает
 `dexity-server`, чистит старые релизы (оставляет последние 5) и проверяет живой прод
-(`GET /` → `200`, `POST /api/auth/verify` → `401`).
+(`GET /` → `200`, `GET /api/auth/me` → `401`).
 
 CI-гейт (`ci.yml`, typecheck + build) прогоняется отдельно на каждый push/PR в `main` — деплой
 им не блокируется автоматически, запускается вручную кнопкой.
@@ -30,6 +30,22 @@ CI-гейт (`ci.yml`, typecheck + build) прогоняется отдельн�
 
 Каждый релиз содержит симлинк `server/data -> /srv/dexity/data`, поэтому
 `DATABASE_PATH=./data/db.sqlite3` в `.env` остаётся неизменным между релизами.
+
+## Переменные окружения
+
+Файл `/srv/dexity/.env` (права 600, владелец `dexity`, вне релизов):
+
+- `PORT` — порт сервера (на стенде `3001`, nginx проксирует на него)
+- `NODE_ENV=production`
+- `DEEPSEEK_API_KEY` — ключ DeepSeek
+- `DATABASE_PATH=./data/db.sqlite3`
+- `SMTP_USER`, `SMTP_PASSWORD` — обязательны в production (отправитель `Dexity <SMTP_USER>`)
+- `SMTP_HOST` — необязателен, по умолчанию `smtp.yandex.ru` (порт 465, TLS)
+
+В production без SMTP-настроек сервер не стартует. `ACCESS_TOKEN`, `CORS_ORIGIN` и
+`VITE_API_URL` больше не используются: клиент ходит на тот же origin через `/api`, а сессия
+живёт в HttpOnly-cookie. Схема БД не мигрирует: при её изменении на стенде базу удаляют
+(`/srv/dexity/data/db.sqlite3*`).
 
 ## Первичная настройка сервера (один раз)
 
@@ -73,7 +89,7 @@ chmod 440 /etc/sudoers.d/dexity-deploy
 
 ```bash
 cd server && npm ci && npm run build && npm prune --omit=dev
-cd ../client && VITE_API_URL='' npm run build
+cd ../client && npm ci && npm run build
 
 SHA=$(git rev-parse --short=12 HEAD)
 ssh dexity@188.225.37.62 "mkdir -p /srv/dexity/releases/$SHA/server /srv/dexity/releases/$SHA/client"

@@ -35,7 +35,7 @@ jobs:
         working-directory: client
         run: |
           npm ci
-          VITE_API_URL='' npm run build
+          npm run build
 
       - name: SHA релиза
         id: release
@@ -76,11 +76,10 @@ jobs:
         run: |
           sleep 2
           code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
-            -X POST https://dexity.mvladt.ru/api/auth/verify \
-            -H 'Content-Type: application/json' -d '{"token":"x"}')
-          echo "Ответ /api/auth/verify: $code"
+            https://dexity.mvladt.ru/api/auth/me)
+          echo "Ответ /api/auth/me: $code"
           if [ "$code" != "401" ]; then
-            echo "Ожидался 401 (сервер жив, токен неверный), получено $code"
+            echo "Ожидался 401 (сервер жив, сессии нет), получено $code"
             exit 1
           fi
           static=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://dexity.mvladt.ru/)

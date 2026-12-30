@@ -1,3 +1,4 @@
+import type { OutgoingHttpHeaders } from 'node:http';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import type { Message, SSEEvent } from '../../../shared/types.js';
@@ -19,7 +20,6 @@ import {
   writeSSE,
   StreamFailedError,
 } from '../services/response.js';
-import { config } from '../config.js';
 
 const chatIdSchema = z.coerce.number().int().positive();
 const streamBodySchema = z.object({
@@ -138,25 +138,31 @@ const messagesRoute: FastifyPluginAsync = async (fastify) => {
   fastify.get('/api/chats/:chatId/messages', async (request, reply) => {
     const idResult = chatIdSchema.safeParse((request.params as { chatId: string }).chatId);
     if (!idResult.success) return reply.status(400).send({ error: 'Invalid chatId' });
+    const userId = request.user.id;
 
-    if (getChatId(idResult.data) === undefined) return reply.status(404).send({ error: 'Chat not found' });
+    if (getChatId(idResult.data, userId) === undefined) {
+      return reply.status(404).send({ error: 'Chat not found' });
+    }
 
-    return reply.send(listMessages(idResult.data).map(rowToMessage));
+    return reply.send(listMessages(idResult.data, userId).map(rowToMessage));
   });
 
   fastify.post('/api/chats/:chatId/messages/stream', async (request, reply) => {
     const idResult = chatIdSchema.safeParse((request.params as { chatId: string }).chatId);
     if (!idResult.success) return reply.status(400).send({ error: 'Invalid chatId' });
     const chatId = idResult.data;
+    const userId = request.user.id;
 
     const bodyResult = streamBodySchema.safeParse(request.body);
     if (!bodyResult.success) return reply.status(400).send({ error: 'Invalid request' });
     const userContent = bodyResult.data.content;
     const timeZone = bodyResult.data.timeZone;
 
-    if (getChatId(chatId) === undefined) return reply.status(404).send({ error: 'Chat not found' });
+    if (getChatId(chatId, userId) === undefined) {
+      return reply.status(404).send({ error: 'Chat not found' });
+    }
 
-    const history = listMessages(chatId);
+    const history = listMessages(chatId, userId);
 
     // Повтор после ошибки: висячий вопрос пользователя уже в истории — не
     // вставляем его второй раз и не дублируем во входе DeepSeek.
@@ -164,17 +170,20 @@ const messagesRoute: FastifyPluginAsync = async (fastify) => {
     const isRetry = last?.role === 'user' && last.content === userContent;
     const userMessagesBefore = history.filter((m) => m.role === 'user').length - (isRetry ? 1 : 0);
 
-    const userMessageId = isRetry ? last!.id : insertUserMessage(chatId, userContent);
+    const userMessageId = isRetry ? last!.id : insertUserMessage(chatId, userId, userContent);
 
     const input = historyToInput(history);
     if (!isRetry) input.push({ role: 'user', content: userContent });
 
+    const inheritedHeaders = Object.fromEntries(
+      Object.entries(reply.getHeaders()).filter(([, value]) => value !== undefined),
+    ) as OutgoingHttpHeaders;
     reply.raw.writeHead(200, {
+      ...inheritedHeaders,
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       'Connection': 'keep-alive',
       'X-Accel-Buffering': 'no',
-      'Access-Control-Allow-Origin': config.CORS_ORIGIN ?? '*',
     });
     reply.hijack();
 
@@ -198,14 +207,14 @@ const messagesRoute: FastifyPluginAsync = async (fastify) => {
       output: DeepSeekItem[],
     ): Promise<{ message: Message; chatTitle?: string } | null> {
       if (saved || output.length === 0) return null;
-      const inserted = insertAssistantMessage(chatId, JSON.stringify(output));
+      const inserted = insertAssistantMessage(chatId, userId, JSON.stringify(output));
       saved = true;
-      touchChat(chatId);
+      touchChat(chatId, userId);
 
       let chatTitle: string | undefined;
       if (userMessagesBefore === 0) {
         chatTitle = buildTitle(userContent);
-        retitleChat(chatId, chatTitle);
+        retitleChat(chatId, userId, chatTitle);
       }
 
       return {
@@ -246,7 +255,7 @@ const messagesRoute: FastifyPluginAsync = async (fastify) => {
       if (abort.signal.aborted) return;
       const mapped = mapError(err);
       if (mapped.code === 'moderation') {
-        deleteUserMessage(userMessageId);
+        deleteUserMessage(userMessageId, userId);
       }
       request.log.error(mapped.log, 'DeepSeek stream failed');
       writeSSE(reply.raw, { type: 'error', code: mapped.code, message: mapped.message });

@@ -7,8 +7,8 @@ const createBodySchema = z.object({ title: z.string().min(1).max(200).optional()
 const renameBodySchema = z.object({ title: z.string().min(1).max(200) });
 
 const chatsRoute: FastifyPluginAsync = async (fastify) => {
-  fastify.get('/api/chats', async (_request, reply) => {
-    return reply.send(listChats(1));
+  fastify.get('/api/chats', async (request, reply) => {
+    return reply.send(listChats(request.user.id));
   });
 
   fastify.post('/api/chats', async (request, reply) => {
@@ -17,7 +17,7 @@ const chatsRoute: FastifyPluginAsync = async (fastify) => {
       return reply.status(400).send({ error: 'Invalid request' });
     }
     const title = result.data.title ?? 'Новый чат';
-    return reply.status(201).send(createChat(1, title));
+    return reply.status(201).send(createChat(request.user.id, title));
   });
 
   fastify.patch('/api/chats/:chatId', async (request, reply) => {
@@ -27,7 +27,7 @@ const chatsRoute: FastifyPluginAsync = async (fastify) => {
     const bodyResult = renameBodySchema.safeParse(request.body);
     if (!bodyResult.success) return reply.status(400).send({ error: 'Invalid request' });
 
-    const updated = renameChat(idResult.data, bodyResult.data.title);
+    const updated = renameChat(idResult.data, request.user.id, bodyResult.data.title);
     if (!updated) return reply.status(404).send({ error: 'Chat not found' });
     return reply.send(updated);
   });
@@ -36,7 +36,9 @@ const chatsRoute: FastifyPluginAsync = async (fastify) => {
     const idResult = chatIdSchema.safeParse((request.params as { chatId: string }).chatId);
     if (!idResult.success) return reply.status(400).send({ error: 'Invalid chatId' });
 
-    if (!deleteChat(idResult.data)) return reply.status(404).send({ error: 'Chat not found' });
+    if (!deleteChat(idResult.data, request.user.id)) {
+      return reply.status(404).send({ error: 'Chat not found' });
+    }
     return reply.send({ ok: true });
   });
 };

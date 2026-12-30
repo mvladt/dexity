@@ -26,7 +26,12 @@ dexity/
 ## Критичные решения
 
 - **SQLite** — без ORM, напрямую через `node:sqlite` (`DatabaseSync`). Запросы — prepared statements в `server/src/db/queries.ts`. Миграция — один `db.exec(...)` при старте (`server/src/db/migrate.ts`)
-- **Стриминг** — SSE: фронт читает поток через `fetch` + `ReadableStream` (не `EventSource` — не поддерживает POST и `Authorization`)
+- **Вход по коду из письма** — почта → 6-значный код → сессия, без паролей и SSO. Код живёт 10 минут, одноразовый, до 5 попыток; в БД только SHA-256 хэши кода и токена сессии. В production без SMTP сервер не стартует, в development без `SMTP_USER` код пишется в лог
+- **Сессия** — случайный токен 32 байта в cookie `HttpOnly; SameSite=Lax; Path=/` (в production `Secure`), срок 14 дней с продлением не чаще раза в сутки; просроченные сессии удаляются при старте и входе. Клиент не хранит токен
+- **Доступ к данным** — `user_id` берётся только из сессии; все запросы к чатам и сообщениям фильтруются по владельцу прямо в SQL в `queries.ts`, чужой чат отвечает 404
+- **Лимиты писем** — на адрес не чаще раза в 60 секунд и не больше 5 в час, на сервис не больше 100 в час. Лимита по IP нет: на стенде nginx стоит за Xray и видит всех клиентов как 127.0.0.1
+- **Один origin** — клиент ходит на `/api`; в dev проксирует Vite (`API_PROXY_TARGET`, по умолчанию `http://localhost:3000`), CORS не нужен
+- **Стриминг** — SSE: фронт читает поток через `fetch` + `ReadableStream` (не `EventSource` — не поддерживает POST)
 - **Контекст LLM** — DeepSeek не хранит диалог: сервер каждый раз шлёт всю историю из SQLite, а блоки прошлых ответов возвращает без изменений
 - **`mdxOptions` в AIKit не включать** — MDX может выполнить код из ответа модели
 
@@ -51,14 +56,14 @@ dexity/
 ```bash
 cd server && npm run dev
 cd client && npm run dev
-cd server && npm run typecheck && npm run build && npm test   # test появится в #3
+cd server && npm run typecheck && npm run build && npm test
 cd client && npm run typecheck && npm run build
 ```
 
 ## ENV
 
-`server/.env`: `PORT`, `NODE_ENV`, `ACCESS_TOKEN` (до #7), `DEEPSEEK_API_KEY`, `DATABASE_PATH`, `CORS_ORIGIN`  
-`client/.env`: `VITE_API_URL`
+`server/.env`: `PORT` (по умолчанию 3000), `NODE_ENV`, `DEEPSEEK_API_KEY`, `DATABASE_PATH`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_HOST` (необязателен, по умолчанию `smtp.yandex.ru`)  
+`client/.env`: не используется; прокси Vite настраивается переменной `API_PROXY_TARGET` (по умолчанию `http://localhost:3000`)
 
 ## Стенд
 

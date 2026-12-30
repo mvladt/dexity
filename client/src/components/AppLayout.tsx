@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
-import { Button, Icon, Text } from '@gravity-ui/uikit';
+import { Button, Icon, Text, useToaster } from '@gravity-ui/uikit';
 import {
   Plus,
   ClockArrowRotateLeft,
@@ -11,17 +11,30 @@ import { useAuthStore } from '../stores/authStore';
 
 export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const clearToken = useAuthStore((s) => s.clearToken);
+  const toaster = useToaster();
+  const user = useAuthStore((s) => s.user);
+  const logout = useAuthStore((s) => s.logout);
 
   const navItems = [
     { to: '/', label: 'Новый чат', icon: <Plus />, end: true },
     { to: '/history', label: 'История', icon: <ClockArrowRotateLeft /> },
   ];
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     setMobileOpen(false);
-    clearToken();
+    try {
+      await logout();
+    } catch {
+      toaster.add({
+        name: 'logout-error',
+        title: 'Не удалось выйти, попробуйте ещё раз',
+        theme: 'danger',
+      });
+    }
   };
+
+  const email = user?.email ?? '';
+  const initial = email.trim().charAt(0).toUpperCase() || '?';
 
   const nav = (
     <nav className="app-nav">
@@ -45,9 +58,9 @@ export function AppLayout() {
         ))}
       </ul>
       <div className="app-nav-footer">
-        <div className="app-nav-user">
-          <div className="app-nav-avatar">В</div>
-          <span>Влад</span>
+        <div className="app-nav-user" title={email}>
+          <div className="app-nav-avatar">{initial}</div>
+          <span>{email}</span>
         </div>
         <Button view="flat" size="m" title="Выйти" onClick={handleLogout}>
           <Icon data={ArrowRightFromSquare} />
