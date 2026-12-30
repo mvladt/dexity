@@ -8,7 +8,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  DEPLOY_HOST: 188.225.37.62
+  DEPLOY_HOST: dexity.mvladt.ru
   DEPLOY_USER: dexity
   DEPLOY_ROOT: /srv/dexity
 
@@ -72,19 +72,15 @@ jobs:
             ls -1dt $DEPLOY_ROOT/releases/*/ | tail -n +6 | xargs -r rm -rf
           "
 
-      - name: Проверить прод
+      - name: Проверить стенд
         run: |
-          sleep 2
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
-            https://dexity.mvladt.ru/api/auth/me)
-          echo "Ответ /api/auth/me: $code"
-          if [ "$code" != "401" ]; then
-            echo "Ожидался 401 (сервер жив, сессии нет), получено $code"
-            exit 1
-          fi
-          static=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://dexity.mvladt.ru/)
-          echo "Ответ /: $static"
-          if [ "$static" != "200" ]; then
-            echo "Ожидался 200 для статики, получено $static"
-            exit 1
-          fi
+          # Сразу после перезапуска nginx отвечает 502 — curl сам повторяет запрос.
+          check() {
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 \
+              --retry 10 --retry-delay 2 --retry-all-errors "https://$DEPLOY_HOST$1")
+            echo "Ответ $1: $code"
+            [ "$code" = "$2" ] || { echo "Ожидался $2"; exit 1; }
+          }
+          # 401 — сервер жив, сессии нет.
+          check /api/auth/me 401
+          check / 200
