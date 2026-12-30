@@ -39,17 +39,19 @@ export async function streamMessages(
     if (res.status === 401) {
       useAuthStore.getState().clearAuth();
       window.location.href = '/login';
-      callbacks.onError('server', 'Unauthorized');
+      callbacks.onError('server', 'Требуется вход');
     } else if (res.status === 404) {
-      callbacks.onError('server', 'Chat not found');
+      callbacks.onError('server', 'Чат не найден');
     } else {
-      callbacks.onError('server', 'Network error');
+      callbacks.onError('server', 'Сервис временно недоступен, попробуйте позже');
     }
     return;
   }
 
   const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buf = '';
+  // Поток без done и error — обрыв: иначе ответ «печатался» бы вечно.
+  let finished = false;
 
   try {
     while (true) {
@@ -70,6 +72,8 @@ export async function streamMessages(
             continue;
           }
 
+          if (event.type === 'done' || event.type === 'error') finished = true;
+
           if (event.type === 'part') {
             callbacks.onPart(event.index, event.part);
           } else if (event.type === 'delta') {
@@ -85,5 +89,8 @@ export async function streamMessages(
   } catch {
     if (signal?.aborted) return;
     callbacks.onError('server', 'Соединение прервано');
+    return;
   }
+
+  if (!finished && !signal?.aborted) callbacks.onError('server', 'Соединение прервано');
 }

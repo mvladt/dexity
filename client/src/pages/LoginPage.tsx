@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Icon, Text, TextInput } from '@gravity-ui/uikit';
+import { Button, Flex, Icon, Text, TextInput } from '@gravity-ui/uikit';
 import { ArrowRight } from '@gravity-ui/icons';
 import { useAuthStore } from '../stores/authStore';
 import { api, ApiError } from '../services/api';
+import { AuthCard } from '../components/AuthCard';
 
 const ERROR_MESSAGES: Record<string, string> = {
   invalid_email: 'Проверьте адрес почты',
@@ -96,23 +97,16 @@ export function LoginPage() {
   };
 
   return (
-    <div className="login-page">
-      <div className="login-card">
-        <div className="login-brand">
-          <div className="login-logo">D</div>
-          <Text variant="display-1" as="h1">
-            Войти в Dexity
-          </Text>
-          <Text variant="body-2" color="secondary">
-            Чат с ИИ, который ищет в интернете и показывает источники
-          </Text>
-        </div>
-
-        {step === 'email' ? (
-          <form onSubmit={handleEmailSubmit} className="login-form">
-            <div className="login-field">
-              <label className="login-field__label" htmlFor="login-email">
-                Почта
+    <AuthCard
+      title="Войти в Dexity"
+      description="Чат с ИИ, который ищет в интернете и показывает источники"
+    >
+      {step === 'email' ? (
+        <form onSubmit={handleEmailSubmit}>
+          <Flex direction="column" gap="spacing-3">
+            <Flex direction="column" gap="spacing-1">
+              <label htmlFor="login-email">
+                <Text color="secondary">Почта</Text>
               </label>
               <TextInput
                 id="login-email"
@@ -126,9 +120,9 @@ export function LoginPage() {
                 controlProps={{ inputMode: 'email' }}
                 autoFocus
                 validationState={error ? 'invalid' : undefined}
+                errorMessage={error}
               />
-              {error && <span className="login-field__error">{error}</span>}
-            </div>
+            </Flex>
             <Button
               type="submit"
               view="action"
@@ -140,18 +134,24 @@ export function LoginPage() {
               <Icon data={ArrowRight} size={16} />
               Получить код
             </Button>
-          </form>
-        ) : (
-          <form onSubmit={handleCodeSubmit} className="login-form">
-            <div className="login-sent">
+          </Flex>
+        </form>
+      ) : (
+        <form onSubmit={handleCodeSubmit}>
+          <Flex direction="column" gap="spacing-3">
+            <Flex direction="column" gap="spacing-1">
               <Text variant="body-2" color="secondary">
                 {alreadySent ? 'Код уже отправлен, проверьте почту' : 'Код отправлен на'}
               </Text>
-              {!alreadySent && <Text variant="subheader-2">{email.trim()}</Text>}
-            </div>
-            <div className="login-field">
-              <label className="login-field__label" htmlFor="login-code">
-                Код из письма
+              {!alreadySent && (
+                <Text variant="subheader-2" wordBreak="break-all">
+                  {email.trim()}
+                </Text>
+              )}
+            </Flex>
+            <Flex direction="column" gap="spacing-1">
+              <label htmlFor="login-code">
+                <Text color="secondary">Код из письма</Text>
               </label>
               <TextInput
                 id="login-code"
@@ -168,9 +168,9 @@ export function LoginPage() {
                   maxLength: 6,
                 }}
                 validationState={error ? 'invalid' : undefined}
+                errorMessage={error}
               />
-              {error && <span className="login-field__error">{error}</span>}
-            </div>
+            </Flex>
             <Button
               type="submit"
               view="action"
@@ -182,7 +182,7 @@ export function LoginPage() {
               <Icon data={ArrowRight} size={16} />
               Войти
             </Button>
-            <div className="login-actions">
+            <Flex justifyContent="space-between" gap="spacing-2" wrap>
               <Button type="button" view="flat" size="m" disabled={loading} onClick={handleChangeEmail}>
                 Изменить почту
               </Button>
@@ -195,10 +195,10 @@ export function LoginPage() {
               >
                 {cooldown > 0 ? `Отправить ещё раз (${cooldown} с)` : 'Отправить ещё раз'}
               </Button>
-            </div>
-          </form>
-        )}
-      </div>
-    </div>
+            </Flex>
+          </Flex>
+        </form>
+      )}
+    </AuthCard>
   );
 }
