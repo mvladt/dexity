@@ -9,16 +9,20 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@gravity-ui/aikit": "^2",
-    "@gravity-ui/uikit": "^7",
-    "react": "^18",
-    "react-dom": "^18",
+    "@diplodoc/transform": "^4.74.1",
+    "@gravity-ui/aikit": "3.22.0",
+    "@gravity-ui/i18n": "^1.8.0",
+    "@gravity-ui/icons": "^2.25.0",
+    "@gravity-ui/uikit": "^8.4.0",
+    "highlight.js": "^11.11.1",
+    "react": "^19",
+    "react-dom": "^19",
     "react-router-dom": "^6",
     "zustand": "^5"
   },
   "devDependencies": {
-    "@types/react": "^18",
-    "@types/react-dom": "^18",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^4",
     "typescript": "^5",
     "vite": "^6"
