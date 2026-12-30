@@ -2,6 +2,8 @@ import { config } from '../config.js';
 
 const MODEL = 'deepseek-flash';
 const REASONING_EFFORT = 'low';
+// max_output_tokens — параметр DeepSeek Responses API (https://api-docs.deepseek.com/guides/responses_api).
+const MAX_OUTPUT_TOKENS = 32000;
 const TOOLS = [{ type: 'deepseek_web_search' }, { type: 'deepseek_read_url' }];
 
 export interface DeepSeekEvent {
@@ -36,6 +38,7 @@ export async function* streamResponse(params: {
       input: params.input,
       tools: TOOLS,
       reasoning: { effort: REASONING_EFFORT },
+      max_output_tokens: MAX_OUTPUT_TOKENS,
       stream: true,
     }),
     signal: params.signal,

@@ -4,6 +4,7 @@ import { createAuthPreHandler } from './plugins/auth.js';
 import { createAuthRoutes } from './routes/auth.js';
 import chatsRoute from './routes/chats.js';
 import messagesRoute from './routes/messages.js';
+import { createUsageRoute } from './routes/usage.js';
 import { createSendCode, type SendCode } from './services/mail.js';
 
 export interface BuildAppOptions {
@@ -28,7 +29,8 @@ export async function buildApp(options: BuildAppOptions = {}) {
   fastify.register(async (app) => {
     app.addHook('preHandler', createAuthPreHandler(ctx));
     app.register(chatsRoute);
-    app.register(messagesRoute);
+    app.register(messagesRoute, { now: ctx.now });
+    app.register(createUsageRoute(ctx));
   });
 
   return fastify;

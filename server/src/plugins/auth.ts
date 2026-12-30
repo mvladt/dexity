@@ -1,4 +1,5 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
+import type { Plan } from '../../../shared/types.js';
 import {
   SESSION_COOKIE,
   SESSION_RENEW_INTERVAL_MS,
@@ -20,6 +21,7 @@ export interface AuthContext {
 export interface AuthUser {
   id: number;
   email: string;
+  plan: Plan;
 }
 
 declare module 'fastify' {
@@ -52,6 +54,6 @@ export function createAuthPreHandler(ctx: AuthContext) {
       reply.header('Set-Cookie', buildSessionCookie(token));
     }
 
-    request.user = { id: session.userId, email: session.email };
+    request.user = { id: session.userId, email: session.email, plan: session.plan };
   };
 }

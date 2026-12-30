@@ -34,6 +34,7 @@ dexity/
 - **Стриминг** — SSE: фронт читает поток через `fetch` + `ReadableStream` (не `EventSource` — не поддерживает POST)
 - **Контекст LLM** — DeepSeek не хранит диалог: сервер каждый раз шлёт всю историю из SQLite, а блоки прошлых ответов возвращает без изменений
 - **`mdxOptions` в AIKit не включать** — MDX может выполнить код из ответа модели
+- **Лимиты** — расход в долларах по `usage` DeepSeek (цены DeepSeek Responses API в `server/src/services/usage.ts`), окно 5 часов, тарифы Free/Pro в `users.plan`, общий предохранитель и не больше 2 ответов на пользователя; проверка до сохранения вопроса
 
 ## Ограничения (не нарушать)
 
@@ -62,7 +63,7 @@ cd client && npm run typecheck && npm run build
 
 ## ENV
 
-`server/.env`: `PORT` (по умолчанию 3000), `NODE_ENV`, `DEEPSEEK_API_KEY`, `DATABASE_PATH`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_HOST` (необязателен, по умолчанию `smtp.yandex.ru`)  
+`server/.env`: `PORT` (по умолчанию 3000), `NODE_ENV`, `DEEPSEEK_API_KEY`, `DATABASE_PATH`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_HOST` (необязателен, по умолчанию `smtp.yandex.ru`), `LIMIT_FREE_USD` (0.05), `LIMIT_PRO_USD` (0.5), `LIMIT_TOTAL_USD` (1)  
 `client/.env`: не используется; прокси Vite настраивается переменной `API_PROXY_TARGET` (по умолчанию `http://localhost:3000`)
 
 ## Стенд

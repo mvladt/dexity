@@ -1,7 +1,7 @@
 import type { OutgoingHttpHeaders } from 'node:http';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
-import type { Message, SSEEvent } from '../../../shared/types.js';
+import type { LimitErrorResponse, Message, SSEEvent } from '../../../shared/types.js';
 import {
   getChatId,
   listMessages,
@@ -19,7 +19,16 @@ import {
   partialOutputFromItems,
   writeSSE,
   StreamFailedError,
+  type StreamOutcome,
 } from '../services/response.js';
+import {
+  checkLimits,
+  estimateCostUsd,
+  recordUsage,
+  releaseStream,
+  tryAcquireStream,
+  usageCostUsd,
+} from '../services/usage.js';
 
 const chatIdSchema = z.coerce.number().int().positive();
 const streamBodySchema = z.object({
@@ -134,7 +143,9 @@ function mapError(err: unknown): { code: ErrorCode; message: string; log: Record
   };
 }
 
-const messagesRoute: FastifyPluginAsync = async (fastify) => {
+const messagesRoute: FastifyPluginAsync<{ now: () => number }> = async (fastify, options) => {
+  const now = options.now;
+
   fastify.get('/api/chats/:chatId/messages', async (request, reply) => {
     const idResult = chatIdSchema.safeParse((request.params as { chatId: string }).chatId);
     if (!idResult.success) return reply.status(400).send({ error: 'Invalid chatId' });
@@ -162,123 +173,179 @@ const messagesRoute: FastifyPluginAsync = async (fastify) => {
       return reply.status(404).send({ error: 'Chat not found' });
     }
 
-    const history = listMessages(chatId, userId);
-
-    // Повтор после ошибки: висячий вопрос пользователя уже в истории — не
-    // вставляем его второй раз и не дублируем во входе DeepSeek.
-    const last = history.at(-1);
-    const isRetry = last?.role === 'user' && last.content === userContent;
-    const userMessagesBefore = history.filter((m) => m.role === 'user').length - (isRetry ? 1 : 0);
-
-    const userMessageId = isRetry ? last!.id : insertUserMessage(chatId, userId, userContent);
-
-    const input = historyToInput(history);
-    if (!isRetry) input.push({ role: 'user', content: userContent });
-
-    const inheritedHeaders = Object.fromEntries(
-      Object.entries(reply.getHeaders()).filter(([, value]) => value !== undefined),
-    ) as OutgoingHttpHeaders;
-    reply.raw.writeHead(200, {
-      ...inheritedHeaders,
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
-      'Connection': 'keep-alive',
-      'X-Accel-Buffering': 'no',
-    });
-    reply.hijack();
-
-    const pingInterval = setInterval(() => {
-      if (!reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.write(': ping\n\n');
-    }, 15_000);
-
-    const abort = new AbortController();
-    let finished = false;
-    const onClose = () => {
-      if (!finished) abort.abort();
-    };
-    reply.raw.on('close', onClose);
-    request.raw.on('close', onClose);
-    request.raw.on('aborted', onClose);
-
-    const items = new Map<number, DeepSeekItem>();
-    let saved = false;
-
-    async function persistAssistant(
-      output: DeepSeekItem[],
-    ): Promise<{ message: Message; chatTitle?: string } | null> {
-      if (saved || output.length === 0) return null;
-      const inserted = insertAssistantMessage(chatId, userId, JSON.stringify(output));
-      saved = true;
-      touchChat(chatId, userId);
-
-      let chatTitle: string | undefined;
-      if (userMessagesBefore === 0) {
-        chatTitle = buildTitle(userContent);
-        retitleChat(chatId, userId, chatTitle);
-      }
-
-      return {
-        message: {
-          id: inserted.id,
-          chatId,
-          role: 'assistant',
-          parts: outputToParts(output),
-          createdAt: inserted.createdAt,
-        },
-        ...(chatTitle ? { chatTitle } : {}),
-      };
+    if (!tryAcquireStream(userId)) {
+      return reply.status(429).send({
+        code: 'busy',
+        error: 'Дождитесь окончания предыдущего ответа',
+      } satisfies LimitErrorResponse);
     }
 
     try {
-      const finalOutput = await runResponseStream({
-        instructions: buildInstructions(timeZone),
-        input,
-        signal: abort.signal,
-        raw: reply.raw,
-        items,
+      const limit = checkLimits(userId, request.user.plan, now());
+      if (!limit.ok) {
+        if (limit.type === 'limit') {
+          return reply.status(429).send({
+            code: 'limit',
+            error: 'Лимит исчерпан, попробуйте позже',
+            resetAt: limit.resetAt,
+          } satisfies LimitErrorResponse);
+        }
+        request.log.warn('Total spending limit reached');
+        return reply.status(503).send({
+          code: 'unavailable',
+          error: 'Сервис временно недоступен, попробуйте позже',
+        } satisfies LimitErrorResponse);
+      }
+
+      const history = listMessages(chatId, userId);
+
+      // Повтор после ошибки: висячий вопрос пользователя уже в истории — не
+      // вставляем его второй раз и не дублируем во входе DeepSeek.
+      const last = history.at(-1);
+      const isRetry = last?.role === 'user' && last.content === userContent;
+      const userMessagesBefore =
+        history.filter((m) => m.role === 'user').length - (isRetry ? 1 : 0);
+
+      const userMessageId = isRetry ? last!.id : insertUserMessage(chatId, userId, userContent);
+
+      const input = historyToInput(history);
+      if (!isRetry) input.push({ role: 'user', content: userContent });
+
+      const inheritedHeaders = Object.fromEntries(
+        Object.entries(reply.getHeaders()).filter(([, value]) => value !== undefined),
+      ) as OutgoingHttpHeaders;
+      reply.raw.writeHead(200, {
+        ...inheritedHeaders,
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        'Connection': 'keep-alive',
+        'X-Accel-Buffering': 'no',
       });
+      reply.hijack();
 
-      if (abort.signal.aborted) return;
-      if (!finalOutput || finalOutput.length === 0) {
-        throw new Error('DeepSeek returned empty output');
+      const pingInterval = setInterval(() => {
+        if (!reply.raw.destroyed && !reply.raw.writableEnded) reply.raw.write(': ping\n\n');
+      }, 15_000);
+
+      const abort = new AbortController();
+      let finished = false;
+      const onClose = () => {
+        if (!finished) abort.abort();
+      };
+      reply.raw.on('close', onClose);
+      request.raw.on('close', onClose);
+      request.raw.on('aborted', onClose);
+
+      const instructions = buildInstructions(timeZone);
+      const items = new Map<number, DeepSeekItem>();
+      const outcome: StreamOutcome = { started: false, usage: null };
+      let completedOutput: DeepSeekItem[] | null = null;
+      let saved = false;
+      let charged = false;
+
+      const charge = () => {
+        if (charged) return;
+        charged = true;
+        try {
+          const costUsd = outcome.usage
+            ? usageCostUsd(outcome.usage)
+            : outcome.started
+              ? estimateCostUsd(
+                  instructions + JSON.stringify(input),
+                  JSON.stringify(completedOutput ?? [...items.values()]),
+                )
+              : 0;
+          recordUsage(userId, costUsd, now());
+        } catch (err) {
+          request.log.error(
+            { error: err instanceof Error ? err.message : String(err) },
+            'Failed to record usage',
+          );
+        }
+      };
+
+      async function persistAssistant(
+        output: DeepSeekItem[],
+      ): Promise<{ message: Message; chatTitle?: string } | null> {
+        if (saved || output.length === 0) return null;
+        const inserted = insertAssistantMessage(chatId, userId, JSON.stringify(output));
+        saved = true;
+        touchChat(chatId, userId);
+
+        let chatTitle: string | undefined;
+        if (userMessagesBefore === 0) {
+          chatTitle = buildTitle(userContent);
+          retitleChat(chatId, userId, chatTitle);
+        }
+
+        return {
+          message: {
+            id: inserted.id,
+            chatId,
+            role: 'assistant',
+            parts: outputToParts(output),
+            createdAt: inserted.createdAt,
+          },
+          ...(chatTitle ? { chatTitle } : {}),
+        };
       }
 
-      const persisted = await persistAssistant(finalOutput);
-      if (persisted) {
-        writeSSE(reply.raw, {
-          type: 'done',
-          message: persisted.message,
-          ...(persisted.chatTitle ? { chatTitle: persisted.chatTitle } : {}),
+      try {
+        const finalOutput = await runResponseStream({
+          instructions,
+          input,
+          signal: abort.signal,
+          raw: reply.raw,
+          items,
+          outcome,
         });
-      }
-    } catch (err) {
-      if (abort.signal.aborted) return;
-      const mapped = mapError(err);
-      if (mapped.code === 'moderation') {
-        deleteUserMessage(userMessageId, userId);
-      }
-      request.log.error(mapped.log, 'DeepSeek stream failed');
-      writeSSE(reply.raw, { type: 'error', code: mapped.code, message: mapped.message });
-    } finally {
-      clearInterval(pingInterval);
-      if (abort.signal.aborted && !saved) {
-        const partial = partialOutputFromItems(items);
-        if (partial.length > 0) {
-          try {
-            await persistAssistant(partial);
-          } catch (err) {
-            request.log.error(
-              { error: err instanceof Error ? err.message : String(err) },
-              'Failed to persist partial answer on abort',
-            );
+        completedOutput = finalOutput;
+
+        if (abort.signal.aborted) return;
+        if (!finalOutput || finalOutput.length === 0) {
+          throw new Error('DeepSeek returned empty output');
+        }
+
+        const persisted = await persistAssistant(finalOutput);
+        if (persisted) {
+          writeSSE(reply.raw, {
+            type: 'done',
+            message: persisted.message,
+            ...(persisted.chatTitle ? { chatTitle: persisted.chatTitle } : {}),
+          });
+        }
+      } catch (err) {
+        if (abort.signal.aborted) return;
+        const mapped = mapError(err);
+        if (mapped.code === 'moderation') {
+          deleteUserMessage(userMessageId, userId);
+        }
+        request.log.error(mapped.log, 'DeepSeek stream failed');
+        writeSSE(reply.raw, { type: 'error', code: mapped.code, message: mapped.message });
+      } finally {
+        charge();
+        clearInterval(pingInterval);
+        if (abort.signal.aborted && !saved) {
+          const partial = partialOutputFromItems(items);
+          if (partial.length > 0) {
+            try {
+              await persistAssistant(partial);
+            } catch (err) {
+              request.log.error(
+                { error: err instanceof Error ? err.message : String(err) },
+                'Failed to persist partial answer on abort',
+              );
+            }
           }
         }
+        finished = true;
+        reply.raw.off('close', onClose);
+        request.raw.off('close', onClose);
+        request.raw.off('aborted', onClose);
+        if (!reply.raw.writableEnded) reply.raw.end();
       }
-      finished = true;
-      reply.raw.off('close', onClose);
-      request.raw.off('close', onClose);
-      request.raw.off('aborted', onClose);
-      if (!reply.raw.writableEnded) reply.raw.end();
+    } finally {
+      releaseStream(userId);
     }
   });
 };

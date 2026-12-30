@@ -1,15 +1,23 @@
+import type { Plan } from '../../../shared/types.js';
 import { sqlite } from './client.js';
 
 export interface UserRow {
   id: number;
   email: string;
+  plan: Plan;
 }
 
 export interface SessionRow {
   userId: number;
   email: string;
+  plan: Plan;
   expiresAt: number;
   renewedAt: number;
+}
+
+export interface UsageRow {
+  costUsd: number;
+  createdAt: number;
 }
 
 export interface LoginCodeRow {
@@ -43,13 +51,13 @@ const MESSAGE_COLUMNS = `id, chat_id AS chatId, role, content, output, created_a
 
 export function getUserByEmail(email: string): UserRow | undefined {
   return sqlite
-    .prepare(`SELECT id, email FROM users WHERE email = ?`)
+    .prepare(`SELECT id, email, plan FROM users WHERE email = ?`)
     .get(email) as unknown as UserRow | undefined;
 }
 
 export function createUser(email: string): UserRow {
   return sqlite
-    .prepare(`INSERT INTO users (email) VALUES (?) RETURNING id, email`)
+    .prepare(`INSERT INTO users (email) VALUES (?) RETURNING id, email, plan`)
     .get(email) as unknown as UserRow;
 }
 
@@ -67,7 +75,7 @@ export function insertSession(
 export function getSessionByHash(tokenHash: string): SessionRow | undefined {
   return sqlite
     .prepare(
-      `SELECT s.user_id AS userId, u.email, s.expires_at AS expiresAt, s.renewed_at AS renewedAt
+      `SELECT s.user_id AS userId, u.email, u.plan, s.expires_at AS expiresAt, s.renewed_at AS renewedAt
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = ?`,
@@ -160,6 +168,44 @@ export function clearEmailSendAddress(id: number): void {
 
 export function deleteEmailSendsBefore(cutoff: number): void {
   sqlite.prepare(`DELETE FROM email_sends WHERE sent_at < ?`).run(cutoff);
+}
+
+// ── Расход на LLM ────────────────────────────────────────────
+
+export function insertUsage(userId: number, costUsd: number, createdAt: number): void {
+  sqlite
+    .prepare(`INSERT INTO usage_events (user_id, cost_usd, created_at) VALUES (?, ?, ?)`)
+    .run(userId, costUsd, createdAt);
+}
+
+export function deleteUsageBefore(cutoff: number): void {
+  sqlite.prepare(`DELETE FROM usage_events WHERE created_at <= ?`).run(cutoff);
+}
+
+export function getUserUsageSince(userId: number, since: number): number {
+  const row = sqlite
+    .prepare(
+      `SELECT COALESCE(SUM(cost_usd), 0) AS total FROM usage_events
+       WHERE user_id = ? AND created_at > ?`,
+    )
+    .get(userId, since) as { total: number };
+  return row.total;
+}
+
+export function getTotalUsageSince(since: number): number {
+  const row = sqlite
+    .prepare(`SELECT COALESCE(SUM(cost_usd), 0) AS total FROM usage_events WHERE created_at > ?`)
+    .get(since) as { total: number };
+  return row.total;
+}
+
+export function getUserUsageRowsSince(userId: number, since: number): UsageRow[] {
+  return sqlite
+    .prepare(
+      `SELECT cost_usd AS costUsd, created_at AS createdAt FROM usage_events
+       WHERE user_id = ? AND created_at > ? ORDER BY created_at ASC`,
+    )
+    .all(userId, since) as unknown as UsageRow[];
 }
 
 // ── Чаты и сообщения (все запросы фильтруются по владельцу) ─
