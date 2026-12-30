@@ -38,11 +38,15 @@ async function login(email: string): Promise<string> {
     body: JSON.stringify({ email }),
   });
   assert.equal(codeRes.status, 200);
+  const loginCookie = codeRes.headers
+    .getSetCookie()
+    .find((c) => c.startsWith('dexity_login='))!
+    .split(';')[0];
   const code = sent.at(-1)!.code;
   const loginRes = await fetch(`${BASE}/api/auth/login`, {
     method: 'POST',
-    headers: JSON_HEADERS,
-    body: JSON.stringify({ email, code }),
+    headers: { ...JSON_HEADERS, Cookie: loginCookie },
+    body: JSON.stringify({ code }),
   });
   assert.equal(loginRes.status, 200);
   return sessionCookie(loginRes);

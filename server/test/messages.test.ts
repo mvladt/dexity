@@ -37,6 +37,7 @@ delete process.env.SMTP_USER;
 delete process.env.SMTP_PASSWORD;
 
 const sentCodes: string[] = [];
+let now = Date.now();
 
 const { buildApp } = await import('../src/app.js');
 const { migrate } = await import('../src/db/migrate.js');
@@ -47,6 +48,7 @@ const app = await buildApp({
   sendCode: async (_email, code) => {
     sentCodes.push(code);
   },
+  now: () => now,
 });
 await app.listen({ port: 0, host: '127.0.0.1' });
 const appPort = (app.server.address() as { port: number }).port;
@@ -71,14 +73,21 @@ async function login() {
     body: JSON.stringify({ email }),
   });
   assert.equal(codeRes.status, 200);
+  const loginCookie = codeRes.headers
+    .getSetCookie()
+    .find((c) => c.startsWith('dexity_login='))!
+    .split(';')[0];
   const code = sentCodes.at(-1)!;
   const loginRes = await fetch(`${BASE}/api/auth/login`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, code }),
+    headers: { 'Content-Type': 'application/json', Cookie: loginCookie },
+    body: JSON.stringify({ code }),
   });
   assert.equal(loginRes.status, 200);
-  cookie = loginRes.headers.get('set-cookie')!.split(';')[0];
+  cookie = loginRes.headers
+    .getSetCookie()
+    .find((c) => c.startsWith('dexity_session='))!
+    .split(';')[0];
 }
 
 await login();
@@ -512,4 +521,19 @@ test('отказ модерации возвращает ошибку и уда�
   assert.equal(history.length, 2);
   assert.equal(history[0].parts[0].text, 'Нормальный вопрос');
   assert.ok(!JSON.stringify(history).includes('Запрещённый вопрос'));
+});
+
+test('продление сессии приходит и в ответе потока', async () => {
+  const chat = await createChat();
+  now += 25 * 60 * 60 * 1000;
+  queue.push((_req, res) => sendSSE(res, events2));
+  const res = await streamChat(chat.id, 'Проверка продления');
+  assert.equal(res.status, 200);
+  const extended = res.headers
+    .getSetCookie()
+    .find((c) => c.startsWith('dexity_session='));
+  assert.ok(extended, 'ожидалась продлённая cookie сессии');
+  assert.match(extended, /Max-Age=1209600/);
+  const events = await collectSSE(res);
+  assert.ok(events.some((e) => e.type === 'done'));
 });

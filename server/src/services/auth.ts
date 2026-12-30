@@ -1,8 +1,9 @@
-import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { config } from '../config.js';
 
 export const SESSION_COOKIE = 'dexity_session';
+export const LOGIN_COOKIE = 'dexity_login';
 export const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 export const SESSION_RENEW_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const CODE_TTL_MS = 10 * 60 * 1000;
@@ -30,10 +31,15 @@ export function createLoginCode(): string {
   return randomInt(0, 1_000_000).toString().padStart(6, '0');
 }
 
+export function createLoginNonce(): string {
+  return randomBytes(32).toString('base64url');
+}
+
 export function normalizeEmail(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const normalized = value.trim().toLowerCase();
-  const parsed = z.string().email().safeParse(normalized);
+  if (normalized.length > 254) return null;
+  const parsed = z.string().email().max(254).safeParse(normalized);
   return parsed.success ? parsed.data : null;
 }
 
@@ -60,4 +66,12 @@ export function buildSessionCookie(token: string): string {
 
 export function buildClearSessionCookie(): string {
   return `${SESSION_COOKIE}=${cookieSuffix(0)}`;
+}
+
+export function buildLoginCookie(nonce: string): string {
+  return `${LOGIN_COOKIE}=${nonce}${cookieSuffix(Math.floor(CODE_TTL_MS / 1000))}`;
+}
+
+export function buildClearLoginCookie(): string {
+  return `${LOGIN_COOKIE}=${cookieSuffix(0)}`;
 }

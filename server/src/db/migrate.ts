@@ -19,12 +19,14 @@ export function migrate(db: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
 
     CREATE TABLE IF NOT EXISTS login_codes (
-      email      TEXT    PRIMARY KEY,
+      nonce_hash TEXT    PRIMARY KEY,
+      email      TEXT    NOT NULL,
       code_hash  TEXT    NOT NULL,
       expires_at INTEGER NOT NULL,
-      attempts   INTEGER NOT NULL DEFAULT 0,
-      created_at INTEGER NOT NULL
+      attempts   INTEGER NOT NULL DEFAULT 0
     );
+
+    CREATE INDEX IF NOT EXISTS idx_login_codes_email ON login_codes(email);
 
     CREATE TABLE IF NOT EXISTS email_sends (
       id      INTEGER PRIMARY KEY AUTOINCREMENT,

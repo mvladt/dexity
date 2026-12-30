@@ -17,7 +17,6 @@ export interface LoginCodeRow {
   codeHash: string;
   expiresAt: number;
   attempts: number;
-  createdAt: number;
 }
 
 export interface ChatRow {
@@ -76,9 +75,8 @@ export function getSessionByHash(tokenHash: string): SessionRow | undefined {
     .get(tokenHash) as unknown as SessionRow | undefined;
 }
 
-export function deleteSessionByHash(tokenHash: string): boolean {
-  const result = sqlite.prepare(`DELETE FROM sessions WHERE token_hash = ?`).run(tokenHash);
-  return result.changes > 0;
+export function deleteSessionByHash(tokenHash: string): void {
+  sqlite.prepare(`DELETE FROM sessions WHERE token_hash = ?`).run(tokenHash);
 }
 
 export function deleteExpiredSessions(now: number): void {
@@ -93,40 +91,39 @@ export function updateSessionExpiry(tokenHash: string, expiresAt: number, renewe
 
 // ── Коды входа и лимиты писем ───────────────────────────────
 
-export function getLoginCode(email: string): LoginCodeRow | undefined {
+export function getLoginCode(nonceHash: string): LoginCodeRow | undefined {
   return sqlite
     .prepare(
-      `SELECT email, code_hash AS codeHash, expires_at AS expiresAt, attempts, created_at AS createdAt
-       FROM login_codes WHERE email = ?`,
+      `SELECT email, code_hash AS codeHash, expires_at AS expiresAt, attempts
+       FROM login_codes WHERE nonce_hash = ?`,
     )
-    .get(email) as unknown as LoginCodeRow | undefined;
+    .get(nonceHash) as unknown as LoginCodeRow | undefined;
 }
 
-export function upsertLoginCode(
+export function insertLoginCode(
+  nonceHash: string,
   email: string,
   codeHash: string,
   expiresAt: number,
-  createdAt: number,
 ): void {
   sqlite
     .prepare(
-      `INSERT INTO login_codes (email, code_hash, expires_at, attempts, created_at)
-       VALUES (?, ?, ?, 0, ?)
-       ON CONFLICT(email) DO UPDATE SET
-         code_hash = excluded.code_hash,
-         expires_at = excluded.expires_at,
-         attempts = 0,
-         created_at = excluded.created_at`,
+      `INSERT INTO login_codes (nonce_hash, email, code_hash, expires_at, attempts)
+       VALUES (?, ?, ?, ?, 0)`,
     )
-    .run(email, codeHash, expiresAt, createdAt);
+    .run(nonceHash, email, codeHash, expiresAt);
 }
 
-export function updateLoginCodeAttempts(email: string, attempts: number): void {
-  sqlite.prepare(`UPDATE login_codes SET attempts = ? WHERE email = ?`).run(attempts, email);
+export function updateLoginCodeAttempts(nonceHash: string, attempts: number): void {
+  sqlite.prepare(`UPDATE login_codes SET attempts = ? WHERE nonce_hash = ?`).run(attempts, nonceHash);
 }
 
-export function deleteLoginCode(email: string): void {
-  sqlite.prepare(`DELETE FROM login_codes WHERE email = ?`).run(email);
+export function deleteLoginCode(nonceHash: string): void {
+  sqlite.prepare(`DELETE FROM login_codes WHERE nonce_hash = ?`).run(nonceHash);
+}
+
+export function deleteExpiredLoginCodes(now: number): void {
+  sqlite.prepare(`DELETE FROM login_codes WHERE expires_at <= ?`).run(now);
 }
 
 export function getLastEmailSendAt(email: string): number | undefined {
@@ -157,8 +154,12 @@ export function reserveEmailSend(email: string, sentAt: number): number {
   return row.id;
 }
 
-export function deleteEmailSend(id: number): void {
-  sqlite.prepare(`DELETE FROM email_sends WHERE id = ?`).run(id);
+export function clearEmailSendAddress(id: number): void {
+  sqlite.prepare(`UPDATE email_sends SET email = '' WHERE id = ?`).run(id);
+}
+
+export function deleteEmailSendsBefore(cutoff: number): void {
+  sqlite.prepare(`DELETE FROM email_sends WHERE sent_at < ?`).run(cutoff);
 }
 
 // ── Чаты и сообщения (все запросы фильтруются по владельцу) ─

@@ -1,3 +1,4 @@
+import type { OutgoingHttpHeaders } from 'node:http';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
 import type { Message, SSEEvent } from '../../../shared/types.js';
@@ -174,7 +175,11 @@ const messagesRoute: FastifyPluginAsync = async (fastify) => {
     const input = historyToInput(history);
     if (!isRetry) input.push({ role: 'user', content: userContent });
 
+    const inheritedHeaders = Object.fromEntries(
+      Object.entries(reply.getHeaders()).filter(([, value]) => value !== undefined),
+    ) as OutgoingHttpHeaders;
     reply.raw.writeHead(200, {
+      ...inheritedHeaders,
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache',
       'Connection': 'keep-alive',

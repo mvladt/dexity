@@ -14,8 +14,16 @@ export function setupTestEnv(): string {
   return tmpDir;
 }
 
+export function findSetCookie(res: Response, name: string): string | undefined {
+  return res.headers.getSetCookie().find((cookie) => cookie.startsWith(`${name}=`));
+}
+
+export function cookieHeader(rawCookie: string): string {
+  return rawCookie.split(';')[0];
+}
+
 export function sessionCookie(res: Response): string {
-  const raw = res.headers.get('set-cookie');
-  if (!raw) throw new Error('Ответ без Set-Cookie');
-  return raw.split(';')[0];
+  const raw = findSetCookie(res, 'dexity_session');
+  if (!raw) throw new Error('Ответ без Set-Cookie сессии');
+  return cookieHeader(raw);
 }
