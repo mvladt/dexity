@@ -22,7 +22,6 @@ interface StreamStore {
   error: { code: 'auth' | 'quota' | 'server'; message: string } | null;
   startStream: (chatId: number, content: string) => Promise<void>;
   cancel: () => void;
-  clearError: () => void;
 }
 
 let abortController: AbortController | null = null;
@@ -67,8 +66,6 @@ export const useStreamStore = create<StreamStore>()((set, get) => ({
   streaming: false,
   ...INITIAL,
   error: null,
-
-  clearError: () => set({ error: null }),
 
   cancel: () => {
     abortController?.abort();
