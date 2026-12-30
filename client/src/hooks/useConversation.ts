@@ -154,7 +154,7 @@ export function useConversation({ onCreated, onReplyEnd, onNotFound }: Callbacks
 
     // Чат создаётся с первым вопросом, чтобы не копить пустые.
     if (session.chatId === null) {
-      const chat = await api.post<Chat>('/api/chats', {});
+      const chat = await api.post<Chat>('/api/chats', { content });
       if (current.current !== session) {
         void api.delete(`/api/chats/${chat.id}`);
         return false;

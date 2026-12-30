@@ -339,7 +339,6 @@ test('поток превращается в части, история в то�
   assert.deepEqual(done.message.parts, expectedParts1);
   assert.equal(done.message.role, 'assistant');
   assert.equal(done.message.chatId, chat.id);
-  assert.equal(done.chatTitle, 'Первый вопрос');
 
   const historyRes = await api(`/api/chats/${chat.id}/messages`);
   const history = await historyRes.json();
@@ -536,4 +535,25 @@ test('продление сессии приходит и в ответе пот
   assert.match(extended, /Max-Age=1209600/);
   const events = await collectSSE(res);
   assert.ok(events.some((e) => e.type === 'done'));
+});
+
+test('название чата получается из первого вопроса при создании и не меняется после ответа', async () => {
+  const create = async (content?: string): Promise<{ id: number; title: string }> => {
+    const res = await api('/api/chats', { method: 'POST', body: JSON.stringify({ content }) });
+    assert.equal(res.status, 201);
+    return res.json();
+  };
+
+  assert.equal((await create()).title, 'Новый чат');
+  assert.equal((await create('   ')).title, 'Новый чат');
+  assert.equal(
+    (await create('Расскажи подробно,\n  как устроен протокол QUIC и чем он отличается от TCP')).title,
+    'Расскажи подробно, как устроен протокол QUIC и чем…',
+  );
+
+  const chat = await create('Короткий вопрос');
+  queue.push((_req, res) => sendSSE(res, events2));
+  await collectSSE(await streamChat(chat.id, 'Другой текст'));
+  const chats = (await (await api('/api/chats')).json()) as { id: number; title: string }[];
+  assert.equal(chats.find((c) => c.id === chat.id)?.title, 'Короткий вопрос');
 });

@@ -3,8 +3,16 @@ import { z } from 'zod';
 import { listChats, createChat, renameChat, deleteChat } from '../db/queries.js';
 
 const chatIdSchema = z.coerce.number().int().positive();
-const createBodySchema = z.object({ title: z.string().min(1).max(200).optional() });
+// Первый вопрос чата: из него получается название. Лимит тот же, что у вопроса в потоке.
+const createBodySchema = z.object({ content: z.string().max(10_000).optional() });
 const renameBodySchema = z.object({ title: z.string().min(1).max(200) });
+
+function buildTitle(content: string): string {
+  const text = content.trim().replace(/\s+/g, ' ');
+  if (text.length <= 50) return text;
+  const cut = text.lastIndexOf(' ', 50);
+  return (cut > 0 ? text.slice(0, cut) : text.slice(0, 50)) + '…';
+}
 
 const chatsRoute: FastifyPluginAsync = async (fastify) => {
   fastify.get('/api/chats', async (request, reply) => {
@@ -16,7 +24,7 @@ const chatsRoute: FastifyPluginAsync = async (fastify) => {
     if (!result.success) {
       return reply.status(400).send({ error: 'Invalid request' });
     }
-    const title = result.data.title ?? 'Новый чат';
+    const title = buildTitle(result.data.content ?? '') || 'Новый чат';
     return reply.status(201).send(createChat(request.user.id, title));
   });
 

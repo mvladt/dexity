@@ -247,12 +247,6 @@ export function touchChat(id: number, userId: number): void {
     .run(id, userId);
 }
 
-export function retitleChat(id: number, userId: number, title: string): void {
-  sqlite
-    .prepare(`UPDATE chats SET title = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ?`)
-    .run(title, id, userId);
-}
-
 export function listMessages(chatId: number, userId: number): MessageRow[] {
   return sqlite
     .prepare(

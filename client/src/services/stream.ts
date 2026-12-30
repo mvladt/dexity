@@ -6,7 +6,7 @@ type ErrorCode = Extract<SSEEvent, { type: 'error' }>['code'];
 interface StreamCallbacks {
   onPart: (index: number, part: Part) => void;
   onDelta: (index: number, delta: string) => void;
-  onDone: (message: Message, chatTitle?: string) => void;
+  onDone: (message: Message) => void;
   onError: (code: ErrorCode, message: string) => void;
   signal?: AbortSignal;
 }
@@ -79,7 +79,7 @@ export async function streamMessages(
           } else if (event.type === 'delta') {
             callbacks.onDelta(event.index, event.delta);
           } else if (event.type === 'done') {
-            callbacks.onDone(event.message, event.chatTitle);
+            callbacks.onDone(event.message);
           } else if (event.type === 'error') {
             callbacks.onError(event.code, event.message);
           }
