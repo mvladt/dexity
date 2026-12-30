@@ -19,6 +19,8 @@ const OUTPUT_USD_PER_MILLION = 0.6; // вывод, включая размышл
 
 export const USAGE_WINDOW_MS = 5 * 60 * 60 * 1000;
 export const MAX_CONCURRENT_STREAMS = 2;
+// Допуск на ошибку двоичной арифметики при сравнении сумм с порогом.
+const EPSILON_USD = 1e-12;
 
 export interface TokenUsage {
   input_tokens?: number;
@@ -77,7 +79,9 @@ function resetAtIso(rows: UsageRow[], spentUsd: number, limitUsd: number): strin
   let remaining = spentUsd;
   for (const row of rows) {
     remaining -= row.costUsd;
-    if (remaining < limitUsd) return new Date(row.createdAt + USAGE_WINDOW_MS).toISOString();
+    if (remaining < limitUsd - EPSILON_USD) {
+      return new Date(row.createdAt + USAGE_WINDOW_MS).toISOString();
+    }
   }
   return new Date(rows.at(-1)!.createdAt + USAGE_WINDOW_MS).toISOString();
 }
@@ -93,12 +97,12 @@ export function checkLimits(userId: number, plan: Plan, now: number): LimitCheck
 
   const spentUsd = getUserUsageSince(userId, since);
   const limitUsd = planLimitUsd(plan);
-  if (spentUsd >= limitUsd) {
+  if (spentUsd >= limitUsd - EPSILON_USD) {
     const rows = getUserUsageRowsSince(userId, since);
     return { ok: false, type: 'limit', resetAt: resetAtIso(rows, spentUsd, limitUsd) };
   }
 
-  if (getTotalUsageSince(since) >= config.LIMIT_TOTAL_USD) {
+  if (getTotalUsageSince(since) >= config.LIMIT_TOTAL_USD - EPSILON_USD) {
     return { ok: false, type: 'unavailable' };
   }
 
@@ -111,7 +115,7 @@ export function getUsageInfo(userId: number, plan: Plan, now: number): UsageInfo
 
   const spentUsd = getUserUsageSince(userId, since);
   const limitUsd = planLimitUsd(plan);
-  const exhausted = spentUsd >= limitUsd;
+  const exhausted = spentUsd >= limitUsd - EPSILON_USD;
   const resetAt = exhausted
     ? resetAtIso(getUserUsageRowsSince(userId, since), spentUsd, limitUsd)
     : null;
