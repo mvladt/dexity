@@ -5,7 +5,7 @@ export interface DeepSeekItem {
   [key: string]: any;
 }
 
-/** DeepSeek добавляет к URL поисковых источников и цитат якорь вида #1. */
+/** DeepSeek добавляет к URL поисковых источников и страниц якорь вида #1. */
 export function cleanUrl(url: string): string {
   return url.replace(/#\d+$/, '');
 }
@@ -46,16 +46,7 @@ export function itemToPart(item: DeepSeekItem): Part | null {
   }
 
   if (item.type === 'message') {
-    const citations = messageAnnotations(item)
-      .filter((a) => a?.type === 'url_citation' && a.url)
-      .map((a) => ({
-        url: cleanUrl(String(a.url)),
-        title: String(a.title ?? ''),
-        // Индексы передаём как пришли — в Unicode code points.
-        start: Number(a.start_index ?? 0),
-        end: Number(a.end_index ?? 0),
-      }));
-    return { type: 'text', text: messageText(item), citations };
+    return { type: 'text', text: messageText(item) };
   }
 
   if (item.type === 'web_search_call') {

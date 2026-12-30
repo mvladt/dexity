@@ -196,7 +196,7 @@ export function useConversation({ onCreated, onReplyEnd, onNotFound, onRejected 
     }
 
     const chatId = session.chatId;
-    const question = localMessage(chatId, 'user', [{ type: 'text', text: content, citations: [] }]);
+    const question = localMessage(chatId, 'user', [{ type: 'text', text: content }]);
     setState((s) => ({ ...s, messages: [...s.messages, question] }));
     return run(session, chatId, question, false);
   };

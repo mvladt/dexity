@@ -11,14 +11,6 @@ export interface SearchSource {
   title: string;
 }
 
-export interface Citation {
-  url: string;
-  title: string;
-  // Индексы приходят от DeepSeek как есть — в Unicode code points (не в UTF-16).
-  start: number;
-  end: number;
-}
-
 export type Part =
   | { type: 'thinking'; text: string }
   | {
@@ -28,7 +20,7 @@ export type Part =
       sources: SearchSource[];
     }
   | { type: 'read'; status: 'loading' | 'success' | 'error'; url: string; title?: string }
-  | { type: 'text'; text: string; citations: Citation[] };
+  | { type: 'text'; text: string };
 
 export interface Message {
   id: number;

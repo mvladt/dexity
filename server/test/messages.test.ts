@@ -291,11 +291,7 @@ const expectedParts1 = [
   },
   { type: 'read', status: 'success', url: 'https://c.example/doc', title: 'Doc' },
   { type: 'thinking', text: 'Итог' },
-  {
-    type: 'text',
-    text: 'Ответ про Привет.',
-    citations: [{ url: 'https://a.example/page', title: 'A', start: 0, end: 5 }],
-  },
+  { type: 'text', text: 'Ответ про Привет.' },
 ];
 
 const output2 = [
@@ -343,7 +339,7 @@ test('поток превращается в части, история в то�
   const historyRes = await api(`/api/chats/${chat.id}/messages`);
   const history = await historyRes.json();
   assert.equal(history.length, 2);
-  assert.deepEqual(history[0].parts, [{ type: 'text', text: 'Первый вопрос', citations: [] }]);
+  assert.deepEqual(history[0].parts, [{ type: 'text', text: 'Первый вопрос' }]);
   assert.deepEqual(history[1].parts, done.message.parts);
   assert.equal(history[1].id, done.message.id);
 
@@ -440,7 +436,7 @@ test('«Стоп» сохраняет частичный ответ и след�
   assert.equal(history.length, 2);
   assert.deepEqual(history[1].parts, [
     { type: 'thinking', text: 'Думаю' },
-    { type: 'text', text: 'Начало ответа', citations: [] },
+    { type: 'text', text: 'Начало ответа' },
   ]);
 
   queue.push((_req, r) => sendSSE(r, events2));

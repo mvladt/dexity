@@ -1,6 +1,5 @@
 export type {
   Chat,
-  Citation,
   LimitErrorResponse,
   Message,
   Part,

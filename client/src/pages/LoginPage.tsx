@@ -97,7 +97,7 @@ export function LoginPage({ onLogin }: { onLogin: (email: string) => void }) {
   return (
     <AuthCard
       title="Войти в Dexity"
-      description="Чат с ИИ, который ищет в интернете и показывает источники"
+      description="Чат с ИИ, который ищет в интернете и отвечает на вопросы"
     >
       {step === 'email' ? (
         <form onSubmit={handleEmailSubmit}>

@@ -95,10 +95,9 @@ export async function runResponseStream(params: {
       if (!item || item.type !== 'message') continue;
       const part = textPartOf(item);
       if (!part) continue;
+      // Клиенту аннотации не нужны, но сырой output уходит в следующий ход вместе с ними.
       if (!Array.isArray(part.annotations)) part.annotations = [];
       if (event.annotation) part.annotations.push(event.annotation);
-      const mapped = itemToPart(item);
-      if (mapped) writeSSE(raw, { type: 'part', index: idx, part: mapped });
     } else if (event.type === 'response.completed' || event.type === 'response.incomplete') {
       finalOutput = Array.isArray(event.response?.output) ? event.response.output : [];
       outcome.usage = event.response?.usage ?? null;
