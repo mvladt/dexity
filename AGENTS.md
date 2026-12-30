@@ -1,14 +1,14 @@
 # Dexity — AI Chat
 
-Клон Perplexity.ai для личного использования.
+Публичный AI-чат с поиском в интернете. Требования к сервису — в [SPEC.md](SPEC.md).
 
 Если твой тред начался с задания от другого агента, ты исполнитель и делаешь всё сам, иначе ты оркестратор и поручаешь код агентам, если пользователь не попросил иначе.
 
 ## Стек
 
-- **Frontend:** React 18, TypeScript, Vite, Zustand, `@gravity-ui/uikit` + `@gravity-ui/aikit`
-- **Backend:** Node.js, Fastify, SQLite (`node:sqlite`, без ORM), Zod
-- **LLM:** Yandex Cloud AI Studio (OpenAI-совместимый SDK)
+- **Frontend:** React 19, TypeScript, Vite, Zustand, `@gravity-ui/uikit` 8 + `@gravity-ui/aikit` 3 (версия AIKit зафиксирована точно)
+- **Backend:** Node.js 24, Fastify 5, SQLite (`node:sqlite`, без ORM), Zod
+- **LLM:** DeepSeek Responses API, только модель `deepseek-flash`; поиск и чтение страниц выполняет сам DeepSeek
 
 ## Структура
 
@@ -16,6 +16,7 @@
 dexity/
 ├── client/   # React + Vite (FSD-архитектура)
 ├── server/   # Fastify + SQLite (feature-modules)
+├── shared/   # Общие TypeScript-типы
 ├── nginx/
 └── deploy/
 ```
@@ -24,11 +25,10 @@ dexity/
 
 ## Критичные решения
 
-- **Model ID** формируется на бэке: `` `gpt://${YC_FOLDER_ID}/${MODEL_ID}/latest` ``
 - **SQLite** — без ORM, напрямую через `node:sqlite` (`DatabaseSync`). Запросы — prepared statements в `server/src/db/queries.ts`. Миграция — один `db.exec(...)` при старте (`server/src/db/migrate.ts`)
-- **Стриминг** — SSE: бэк проксирует поток от Yandex, фронт читает через `fetch` + `ReadableStream` (не `EventSource` — не поддерживает POST и `Authorization`)
-- **Контекст LLM** — бэк загружает полную историю из SQLite и передаёт в `messages[]` при каждом запросе
-- **Аутентификация** — единый `ACCESS_TOKEN` в `.env`; `Authorization: Bearer <token>`
+- **Стриминг** — SSE: фронт читает поток через `fetch` + `ReadableStream` (не `EventSource` — не поддерживает POST и `Authorization`)
+- **Контекст LLM** — DeepSeek не хранит диалог: сервер каждый раз шлёт всю историю из SQLite, а блоки прошлых ответов возвращает без изменений
+- **`mdxOptions` в AIKit не включать** — MDX может выполнить код из ответа модели
 
 ## Ограничения (не нарушать)
 
@@ -37,23 +37,32 @@ dexity/
 - Не использовать npm workspaces
 - UI-компоненты — только из `@gravity-ui/uikit` / `@gravity-ui/aikit`. Кастомный компонент — только если аналога нет, с явным обоснованием. Исходники с примерами/Storybook — в `~/Projects/ThirdParty/gravity-ui`
 
+## Процесс
+
+- Одна задача = один issue = одна ветка = один PR; в описании PR строка `Closes #N`.
+- Код пишут агенты, оркестратор ставит задачи и проверяет, результат принимает владелец.
+- PR вливается через squash после зелёного CI, ветка удаляется сама.
+- Мелкие правки документов можно коммитить сразу в `main`.
+- Деплой — кнопкой в GitHub Actions (workflow **Deploy**).
+- Репозиторий публичный: секреты и токены никуда не писать.
+
 ## Команды
 
 ```bash
 cd server && npm run dev
 cd client && npm run dev
+cd server && npm run typecheck && npm run build && npm test   # test появится в #3
+cd client && npm run typecheck && npm run build
 ```
 
 ## ENV
 
-`server/.env`: `PORT`, `NODE_ENV`, `ACCESS_TOKEN`, `YC_FOLDER_ID`, `YC_API_KEY`, `MODEL_ID`, `DATABASE_PATH`, `CORS_ORIGIN`  
+`server/.env`: `PORT`, `NODE_ENV`, `ACCESS_TOKEN` (до #7), `DEEPSEEK_API_KEY`, `DATABASE_PATH`, `CORS_ORIGIN`  
 `client/.env`: `VITE_API_URL`
 
-## Продакшн-сервер
+## Стенд
 
-Деплой описан в `deploy/README.md`. Общее администрирование сервера (сервер целиком, фаервол,
-другие сервисы на нём) ведётся в соседнем проекте `server-management`, который лежит (скорее
-всего) в `~/Projects/MyOwn/`.
+`dexity.mvladt.ru` — тестовый стенд, не продакшн. Деплой описан в `deploy/README.md`. Общее администрирование сервера (сервер целиком, фаервол, другие сервисы на нём) ведётся в соседнем проекте `server-management`, который лежит (скорее всего) в `~/Projects/MyOwn/`.
 
 ## Контекст сессий
 

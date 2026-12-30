@@ -1,26 +1,13 @@
 # Dexity — AI Chat
 
-Персональный AI-чат на базе Yandex Cloud AI Studio. Клон Perplexity.ai для личного использования.
+Открытый чат с ИИ: ищет в интернете, отвечает и показывает источники. Что умеет сервис — в [SPEC.md](SPEC.md).
 
 ## Стек
 
-| Слой     | Технологии                                              |
-| -------- | ------------------------------------------------------- |
-| Frontend | React 18, TypeScript, Vite, Zustand, GravityUI/AIKit    |
-| Backend  | Node.js, Fastify, SQLite, Drizzle ORM, Zod              |
-| LLM      | Yandex Cloud AI Studio (OpenAI-совместимый API, Qwen3)  |
-| Деплой   | Nginx + systemd на VPS                                  |
-
-## Структура
-
-```
-dexity/
-├── client/   # React + Vite (FSD-архитектура)
-├── server/   # Fastify + SQLite
-├── shared/   # Общие TypeScript-типы
-├── nginx/
-└── deploy/
-```
+- **Frontend:** React, TypeScript, Vite, Zustand, GravityUI UIKit + AIKit
+- **Backend:** Node.js, Fastify, SQLite (`node:sqlite`), Zod
+- **LLM:** DeepSeek Responses API, модель `deepseek-flash`
+- **Деплой:** Nginx + systemd на VPS
 
 ## Запуск
 
@@ -34,26 +21,4 @@ cd client && cp .env.example .env  # задать VITE_API_URL
 npm install && npm run dev
 ```
 
-## ENV
-
-**`server/.env`**
-
-| Переменная         | Описание                          |
-| ------------------ | --------------------------------- |
-| `PORT`             | Порт Fastify (напр. `3001`)       |
-| `ACCESS_TOKEN`     | Единый токен авторизации          |
-| `YC_FOLDER_ID` | ID каталога Yandex Cloud          |
-| `YC_API_KEY`   | API-ключ Yandex Cloud             |
-| `MODEL_ID`         | ID модели (напр. `qwen3-235b-a22b-fp8`) |
-| `DATABASE_PATH`    | Путь к SQLite (напр. `./data/db.sqlite3`) |
-| `CORS_ORIGIN`      | Origin фронта (только в dev)      |
-
-**`client/.env`**
-
-| Переменная     | Описание               |
-| -------------- | ---------------------- |
-| `VITE_API_URL` | URL бэкенда            |
-
-## Деплой
-
-Смотри [`deploy/README.md`](deploy/README.md).
+Переменные окружения и правила работы — в [AGENTS.md](AGENTS.md), деплой — в [deploy/README.md](deploy/README.md).
