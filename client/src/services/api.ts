@@ -1,5 +1,3 @@
-import { useAuthStore } from '../stores/authStore';
-
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -13,7 +11,6 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
   if (res.status === 401) {
-    useAuthStore.getState().clearAuth();
     if (window.location.pathname !== '/login') {
       window.location.href = '/login';
     }

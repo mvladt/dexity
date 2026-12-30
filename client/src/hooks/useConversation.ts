@@ -18,12 +18,16 @@ interface Session {
   chatId: number | null;
   loading: boolean;
   stream: AbortController | null;
+  // Чат создан только что, и ни один вопрос в нём ещё не принят.
+  empty: boolean;
 }
 
 interface Callbacks {
   onCreated: (chat: Chat) => void;
   onReplyEnd: () => void;
   onNotFound: () => void;
+  // emptyChatId — чат, в котором после отказа не осталось ни одного вопроса.
+  onRejected: (message: string, emptyChatId: number | null) => void;
 }
 
 function emptyState(chatId: number | null): State {
@@ -41,7 +45,7 @@ function isFinished(part: Part): boolean {
   return part.status !== 'loading';
 }
 
-export function useConversation({ onCreated, onReplyEnd, onNotFound }: Callbacks) {
+export function useConversation({ onCreated, onReplyEnd, onNotFound, onRejected }: Callbacks) {
   const [state, setState] = useState<State>(() => emptyState(null));
   const current = useRef<Session | null>(null);
 
@@ -85,13 +89,20 @@ export function useConversation({ onCreated, onReplyEnd, onNotFound }: Callbacks
   const open = (chatId: number | null) => {
     if (current.current?.chatId === chatId) return;
     abortReply();
-    const session: Session = { chatId, loading: chatId !== null, stream: null };
+    const session: Session = { chatId, loading: chatId !== null, stream: null, empty: false };
     current.current = session;
     if (chatId === null) setState(emptyState(null));
     else load(session);
   };
 
-  const run = (session: Session, chatId: number, content: string) => {
+  // Отвечает false, если сервер вопрос не принял.
+  const run = (
+    session: Session,
+    chatId: number,
+    question: Message,
+    retried: boolean,
+  ): Promise<boolean> => {
+    const content = question.parts[0].type === 'text' ? question.parts[0].text : '';
     const controller = new AbortController();
     session.stream = controller;
     setState((s) => ({
@@ -116,34 +127,53 @@ export function useConversation({ onCreated, onReplyEnd, onNotFound }: Callbacks
       session.stream = null;
       onReplyEnd();
     };
-
-    void streamMessages(chatId, content, {
-      signal: controller.signal,
-      onPart: (index, part) =>
-        applyParts((parts) => {
-          parts[index] = part;
-        }),
-      onDelta: (index, delta) =>
-        applyParts((parts) => {
-          const part = parts[index];
-          if (part?.type === 'thinking' || part?.type === 'text') {
-            parts[index] = { ...part, text: part.text + delta };
-          }
-        }),
-      onDone: (message) =>
-        finish((s) => ({ ...s, reply: null, messages: [...s.messages, message] })),
-      onError: (_code, text) =>
-        finish((s) => ({
-          ...s,
-          reply: null,
-          // Сервер узнаёт повтор и не дублирует вопрос (см. messages.ts, isRetry).
-          error: {
-            text,
-            retry: () => {
-              if (!session.stream) run(session, chatId, content);
-            },
+    const fail = (text: string) =>
+      finish((s) => ({
+        ...s,
+        reply: null,
+        // Сервер узнаёт повтор и не дублирует вопрос (см. messages.ts, isRetry).
+        error: {
+          text,
+          retry: () => {
+            if (!session.stream) void run(session, chatId, question, true);
           },
-        })),
+        },
+      }));
+
+    return new Promise((resolve) => {
+      void streamMessages(chatId, content, {
+        signal: controller.signal,
+        onAccept: () => {
+          session.empty = false;
+          resolve(true);
+        },
+        onReject: (text, code) => {
+          // Вопрос, уже бывший в истории, остаётся в ней: его можно повторить позже.
+          if (retried && code !== 'moderation') {
+            fail(text);
+            return;
+          }
+          apply((s) => ({ ...s, reply: null, messages: s.messages.filter((m) => m !== question) }));
+          session.stream = null;
+          onRejected(text, session.empty ? chatId : null);
+          resolve(false);
+        },
+        onPart: (index, part) =>
+          applyParts((parts) => {
+            parts[index] = part;
+          }),
+        onDelta: (index, delta) =>
+          applyParts((parts) => {
+            const part = parts[index];
+            if (part?.type === 'thinking' || part?.type === 'text') {
+              parts[index] = { ...part, text: part.text + delta };
+            }
+          }),
+        onDone: (message) =>
+          finish((s) => ({ ...s, reply: null, messages: [...s.messages, message] })),
+        onError: (_code, text) => fail(text),
+        // Остановка и обрыв: вопрос считаем принятым.
+      }).then(() => resolve(true));
     });
   };
 
@@ -160,6 +190,7 @@ export function useConversation({ onCreated, onReplyEnd, onNotFound }: Callbacks
         return false;
       }
       session.chatId = chat.id;
+      session.empty = true;
       setState((s) => ({ ...s, chatId: chat.id }));
       onCreated(chat);
     }
@@ -167,8 +198,7 @@ export function useConversation({ onCreated, onReplyEnd, onNotFound }: Callbacks
     const chatId = session.chatId;
     const question = localMessage(chatId, 'user', [{ type: 'text', text: content, citations: [] }]);
     setState((s) => ({ ...s, messages: [...s.messages, question] }));
-    run(session, chatId, content);
-    return true;
+    return run(session, chatId, question, false);
   };
 
   const stop = () => {

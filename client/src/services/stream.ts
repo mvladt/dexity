@@ -1,13 +1,18 @@
-import type { Message, Part, SSEEvent } from '../types';
-import { useAuthStore } from '../stores/authStore';
+import type { LimitErrorResponse, Message, Part, SSEEvent } from '../types';
+import { formatResetTime } from './time';
 
 type ErrorCode = Extract<SSEEvent, { type: 'error' }>['code'];
+export type RejectCode = LimitErrorResponse['code'] | 'moderation';
 
 interface StreamCallbacks {
   onPart: (index: number, part: Part) => void;
   onDelta: (index: number, delta: string) => void;
   onDone: (message: Message) => void;
   onError: (code: ErrorCode, message: string) => void;
+  // Вопрос принят и сохранён на сервере.
+  onAccept: () => void;
+  // Сервер вопрос не сохранил: лимит, предохранитель, занято или модерация.
+  onReject: (message: string, code: RejectCode) => void;
   signal?: AbortSignal;
 }
 
@@ -37,11 +42,19 @@ export async function streamMessages(
 
   if (!res.ok) {
     if (res.status === 401) {
-      useAuthStore.getState().clearAuth();
       window.location.href = '/login';
-      callbacks.onError('server', 'Требуется вход');
-    } else if (res.status === 404) {
+      return;
+    }
+    if (res.status === 404) {
       callbacks.onError('server', 'Чат не найден');
+      return;
+    }
+    const body = (await res.json().catch(() => ({}))) as LimitErrorResponse | { code?: undefined };
+    if (body.code === 'limit') {
+      const time = formatResetTime(body.resetAt);
+      callbacks.onReject(`Лимит исчерпан. Снова можно писать ${time}`, body.code);
+    } else if (body.code) {
+      callbacks.onReject(body.error, body.code);
     } else {
       callbacks.onError('server', 'Сервис временно недоступен, попробуйте позже');
     }
@@ -73,6 +86,12 @@ export async function streamMessages(
           }
 
           if (event.type === 'done' || event.type === 'error') finished = true;
+          // Отклонённый модерацией вопрос сервер удаляет из чата.
+          if (event.type === 'error' && event.code === 'moderation') {
+            callbacks.onReject(event.message, event.code);
+            continue;
+          }
+          callbacks.onAccept();
 
           if (event.type === 'part') {
             callbacks.onPart(event.index, event.part);

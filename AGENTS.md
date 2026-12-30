@@ -6,7 +6,7 @@
 
 ## Стек
 
-- **Frontend:** React 19, TypeScript, Vite, Zustand, `@gravity-ui/uikit` 8 + `@gravity-ui/aikit` 3 (версия AIKit зафиксирована точно)
+- **Frontend:** React 19, TypeScript, Vite, `@gravity-ui/uikit` 8 + `@gravity-ui/aikit` 3 (версия AIKit зафиксирована точно)
 - **Backend:** Node.js 24, Fastify 5, SQLite (`node:sqlite`, без ORM), Zod
 - **LLM:** DeepSeek Responses API, только модель `deepseek-flash`; поиск и чтение страниц выполняет сам DeepSeek
 
@@ -58,7 +58,7 @@ dexity/
 cd server && npm run dev
 cd client && npm run dev
 cd server && npm run typecheck && npm run build && npm test
-cd client && npm run typecheck && npm run build
+cd client && npm run typecheck && npm run build && npm test
 ```
 
 ## ENV
