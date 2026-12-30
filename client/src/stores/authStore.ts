@@ -28,7 +28,7 @@ export const useAuthStore = create<AuthStore>()((set) => ({
     set({ status: 'checking', error: null });
     pendingCheck = (async () => {
       try {
-        const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
+        const res = await fetch('/api/auth/me');
         if (res.status === 401) {
           set({ status: 'guest', user: null, error: null });
           return;
@@ -53,11 +53,8 @@ export const useAuthStore = create<AuthStore>()((set) => ({
   clearAuth: () => set({ user: null, status: 'guest', error: null }),
 
   logout: async () => {
-    try {
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
-    } catch {
-      // даже без сети выходим локально
-    }
-    set({ user: null, status: 'guest', error: null });
+    const res = await fetch('/api/auth/logout', { method: 'POST' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    window.location.href = '/login';
   },
 }));

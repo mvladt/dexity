@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Button, Icon, Text } from '@gravity-ui/uikit';
+import { NavLink, Outlet } from 'react-router-dom';
+import { Button, Icon, Text, useToaster } from '@gravity-ui/uikit';
 import {
   Plus,
   ClockArrowRotateLeft,
@@ -8,12 +8,10 @@ import {
   ArrowRightFromSquare,
 } from '@gravity-ui/icons';
 import { useAuthStore } from '../stores/authStore';
-import { useChatStore } from '../stores/chatStore';
-import { useStreamStore } from '../stores/streamStore';
 
 export function AppLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const navigate = useNavigate();
+  const toaster = useToaster();
   const user = useAuthStore((s) => s.user);
   const logout = useAuthStore((s) => s.logout);
 
@@ -24,10 +22,15 @@ export function AppLayout() {
 
   const handleLogout = async () => {
     setMobileOpen(false);
-    useStreamStore.getState().cancel();
-    useChatStore.getState().reset();
-    await logout();
-    navigate('/login', { replace: true });
+    try {
+      await logout();
+    } catch {
+      toaster.add({
+        name: 'logout-error',
+        title: 'Не удалось выйти, попробуйте ещё раз',
+        theme: 'danger',
+      });
+    }
   };
 
   const email = user?.email ?? '';

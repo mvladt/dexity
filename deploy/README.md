@@ -44,7 +44,8 @@ CI-гейт (`ci.yml`, typecheck + build) прогоняется отдельн�
 
 В production без SMTP-настроек сервер не стартует. `ACCESS_TOKEN`, `CORS_ORIGIN` и
 `VITE_API_URL` больше не используются: клиент ходит на тот же origin через `/api`, а сессия
-живёт в HttpOnly-cookie.
+живёт в HttpOnly-cookie. Схема БД не мигрирует: при её изменении на стенде базу удаляют
+(`/srv/dexity/data/db.sqlite3*`).
 
 ## Первичная настройка сервера (один раз)
 

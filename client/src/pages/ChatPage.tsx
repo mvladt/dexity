@@ -86,7 +86,7 @@ export function ChatPage() {
         <EmptyContainer
           image={<div className="empty-logo">D</div>}
           title="Чем могу помочь?"
-          description="Dexity — персональный AI-чат на DeepSeek"
+          description="Чат с ИИ, который ищет в интернете и показывает источники"
           suggestions={SUGGESTIONS}
           onSuggestionClick={handleSuggestion}
           alignment={{ image: 'center', title: 'center', description: 'center' }}

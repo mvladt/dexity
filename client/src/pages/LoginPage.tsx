@@ -25,6 +25,7 @@ export function LoginPage() {
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
+  const [alreadySent, setAlreadySent] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [cooldown, setCooldown] = useState(0);
@@ -42,14 +43,15 @@ export function LoginPage() {
     setLoading(true);
     setError('');
     try {
-      await api.post<{ ok: boolean }>('/api/auth/code', { email: targetEmail.trim() });
+      const res = await api.post<{ ok: boolean; alreadySent?: boolean }>('/api/auth/code', {
+        email: targetEmail.trim(),
+      });
+      setAlreadySent(Boolean(res.alreadySent));
       setStep('code');
       setCode('');
       setCooldown(60);
-      return true;
     } catch (err) {
       setError(errorText(err, 'Письмо не отправилось, попробуйте ещё раз'));
-      return false;
     } finally {
       setLoading(false);
     }
@@ -83,6 +85,7 @@ export function LoginPage() {
   const handleChangeEmail = () => {
     setStep('email');
     setCode('');
+    setAlreadySent(false);
     setError('');
     setCooldown(0);
   };
@@ -101,7 +104,7 @@ export function LoginPage() {
             Войти в Dexity
           </Text>
           <Text variant="body-2" color="secondary">
-            Персональный AI-чат на DeepSeek
+            Чат с ИИ, который ищет в интернете и показывает источники
           </Text>
         </div>
 
@@ -142,9 +145,9 @@ export function LoginPage() {
           <form onSubmit={handleCodeSubmit} className="login-form">
             <div className="login-sent">
               <Text variant="body-2" color="secondary">
-                Код отправлен на
+                {alreadySent ? 'Код уже отправлен, проверьте почту' : 'Код отправлен на'}
               </Text>
-              <Text variant="subheader-2">{email.trim()}</Text>
+              {!alreadySent && <Text variant="subheader-2">{email.trim()}</Text>}
             </div>
             <div className="login-field">
               <label className="login-field__label" htmlFor="login-code">
@@ -195,13 +198,6 @@ export function LoginPage() {
             </div>
           </form>
         )}
-
-        <div className="login-footer">
-          Dexity v0.1 · Open Source ·{' '}
-          <a href="https://www.deepseek.com" target="_blank" rel="noopener noreferrer">
-            DeepSeek
-          </a>
-        </div>
       </div>
     </div>
   );

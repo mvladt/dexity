@@ -23,7 +23,6 @@ export async function streamMessages(
     res = await fetch(`/api/chats/${chatId}/messages/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'same-origin',
       body: JSON.stringify({
         content,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,

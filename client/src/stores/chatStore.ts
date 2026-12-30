@@ -14,7 +14,6 @@ interface ChatStore {
   fetchMessages: (chatId: number) => Promise<void>;
   appendMessage: (msg: Message) => void;
   patchChatTitle: (id: number, title: string) => void;
-  reset: () => void;
 }
 
 export const useChatStore = create<ChatStore>()((set, get) => ({
@@ -71,6 +70,4 @@ export const useChatStore = create<ChatStore>()((set, get) => ({
       set((s) => ({ chats: [chat, ...s.chats.filter((c) => c.id !== id)] }));
     }
   },
-
-  reset: () => set({ chats: [], activeChat: null, messages: [] }),
 }));

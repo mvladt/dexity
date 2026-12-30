@@ -10,7 +10,8 @@ export class ApiError extends Error {
   }
 }
 
-async function handleResponse<T>(res: Response): Promise<T> {
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, init);
   if (res.status === 401) {
     useAuthStore.getState().clearAuth();
     if (window.location.pathname !== '/login') {
@@ -25,34 +26,22 @@ async function handleResponse<T>(res: Response): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-function headers(withContentType = true): HeadersInit {
-  return withContentType ? { 'Content-Type': 'application/json' } : {};
-}
-
 export const api = {
-  get: <T>(path: string) =>
-    fetch(path, { headers: headers(false), credentials: 'same-origin' }).then((r) =>
-      handleResponse<T>(r),
-    ),
+  get: <T>(path: string) => request<T>(path),
 
   post: <T>(path: string, body: unknown) =>
-    fetch(path, {
+    request<T>(path, {
       method: 'POST',
-      headers: headers(),
-      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-    }).then((r) => handleResponse<T>(r)),
+    }),
 
   patch: <T>(path: string, body: unknown) =>
-    fetch(path, {
+    request<T>(path, {
       method: 'PATCH',
-      headers: headers(),
-      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-    }).then((r) => handleResponse<T>(r)),
+    }),
 
-  delete: <T>(path: string) =>
-    fetch(path, { method: 'DELETE', headers: headers(false), credentials: 'same-origin' }).then(
-      (r) => handleResponse<T>(r),
-    ),
+  delete: <T>(path: string) => request<T>(path, { method: 'DELETE' }),
 };
