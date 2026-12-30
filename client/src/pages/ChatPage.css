@@ -18,3 +18,9 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* Сообщения об отказе висят сверху: снизу они закрывали поле ввода с возвращённым текстом. */
+.g-toaster {
+  inset-block-start: var(--g-spacing-12);
+  inset-block-end: auto;
+}

@@ -56,7 +56,9 @@ export default function App() {
             </Button>
           </AuthCard>
         ) : email === undefined ? null : (
-          <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          // startTransition выключен: отложенный переход мог отрисоваться после отказа
+          // в вопросе и открыть уже удалённый чат.
+          <BrowserRouter future={{ v7_startTransition: false, v7_relativeSplatPath: true }}>
             <Routes>
               <Route
                 path="/login"
