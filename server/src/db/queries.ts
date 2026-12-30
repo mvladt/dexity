@@ -45,7 +45,6 @@ export interface MessageRow {
 }
 
 const CHAT_COLUMNS = `id, user_id AS userId, title, created_at AS createdAt, updated_at AS updatedAt`;
-const MESSAGE_COLUMNS = `id, chat_id AS chatId, role, content, output, created_at AS createdAt`;
 
 // ── Users и сессии ──────────────────────────────────────────
 
