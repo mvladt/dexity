@@ -13,13 +13,9 @@ interface StreamCallbacks {
     fullThinking?: string,
     fullTool?: MessageToolData,
     chatTitle?: string,
-    usage?: { promptTokens: number; completionTokens: number },
   ) => void;
   onError: (code: 'auth' | 'quota' | 'server', message: string) => void;
   signal?: AbortSignal;
-  model?: string;
-  systemPrompt?: string;
-  webSearch?: boolean;
 }
 
 export async function streamMessages(
@@ -41,9 +37,6 @@ export async function streamMessages(
       body: JSON.stringify({
         content,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        ...(callbacks.model ? { model: callbacks.model } : {}),
-        ...(callbacks.systemPrompt ? { systemPrompt: callbacks.systemPrompt } : {}),
-        ...(callbacks.webSearch ? { webSearch: true } : {}),
       }),
       signal,
     });
@@ -101,7 +94,6 @@ export async function streamMessages(
               event.fullThinking,
               event.fullTool,
               event.chatTitle,
-              event.usage,
             );
           } else if (event.type === 'error') {
             callbacks.onError(event.code, event.message);

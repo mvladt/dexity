@@ -4,7 +4,6 @@ import { Button, Icon, Text } from '@gravity-ui/uikit';
 import {
   Plus,
   ClockArrowRotateLeft,
-  Gear,
   Bars,
   ArrowRightFromSquare,
 } from '@gravity-ui/icons';
@@ -17,7 +16,6 @@ export function AppLayout() {
   const navItems = [
     { to: '/', label: 'Новый чат', icon: <Plus />, end: true },
     { to: '/history', label: 'История', icon: <ClockArrowRotateLeft /> },
-    { to: '/settings', label: 'Настройки', icon: <Gear /> },
   ];
 
   const handleLogout = () => {

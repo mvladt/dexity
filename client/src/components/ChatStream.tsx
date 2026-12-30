@@ -2,17 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { MessageList, useSmartScroll } from '@gravity-ui/aikit';
 import type {
   BaseMessageAction,
-  TAssistantMessage,
   TAssistantMessageContent,
   TChatMessage,
   TSubmitData,
 } from '@gravity-ui/aikit';
 import { Globe, Magnifier } from '@gravity-ui/icons';
-import { Icon, Text } from '@gravity-ui/uikit';
+import { Icon } from '@gravity-ui/uikit';
 import { useChatStore } from '../stores/chatStore';
 import { useStreamStore, type StreamPart, type ToolState } from '../stores/streamStore';
-import { useSettingsStore } from '../stores/settingsStore';
-import { getModel } from '../models';
 import type { Message, Source } from '../types';
 import { ChatComposer } from './ChatComposer';
 
@@ -140,24 +137,24 @@ function buildWebPart(tool: WebToolState) {
   };
 }
 
-function buildThinkingPart(content: string, isLast: boolean, collapseByDefault: boolean) {
+function buildThinkingPart(content: string, isLast: boolean) {
   return {
     type: 'thinking' as const,
     data: {
       content,
       status: isLast ? ('thinking' as const) : ('thought' as const),
-      defaultExpanded: !collapseByDefault,
+      defaultExpanded: false,
       enabledCopy: true,
     },
   };
 }
 
-function partsToAikitContent(parts: StreamPart[], collapseByDefault: boolean): TAssistantMessageContent {
+function partsToAikitContent(parts: StreamPart[]): TAssistantMessageContent {
   const result: TAssistantMessageContent = [];
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
     if (p.type === 'thinking') {
-      result.push(buildThinkingPart(p.content, i === parts.length - 1, collapseByDefault));
+      result.push(buildThinkingPart(p.content, i === parts.length - 1));
     } else if (p.type === 'tool') {
       result.push(buildToolPart(p.state));
     } else {
@@ -167,7 +164,7 @@ function partsToAikitContent(parts: StreamPart[], collapseByDefault: boolean): T
   return result;
 }
 
-function toAikitMessage(msg: Message, collapseByDefault: boolean): TChatMessage {
+function toAikitMessage(msg: Message): TChatMessage {
   const snapshot = msg.toolData?.parts;
   const hasTool = !!(
     msg.toolData?.calls?.length ||
@@ -179,7 +176,7 @@ function toAikitMessage(msg: Message, collapseByDefault: boolean): TChatMessage 
     if (snapshot?.length) {
       // Полная последовательность парт в порядке появления (thinking₁, tool₁, thinking₂, …).
       for (const p of snapshot) {
-        if (p.type === 'thinking') parts.push(buildThinkingPart(p.content, false, collapseByDefault));
+        if (p.type === 'thinking') parts.push(buildThinkingPart(p.content, false));
         else if (p.type === 'fetch')
           parts.push(
             buildFetchPart(
@@ -192,7 +189,7 @@ function toAikitMessage(msg: Message, collapseByDefault: boolean): TChatMessage 
       }
     } else {
       // Legacy без снапшота: один склеенный thinking + либо calls (новый), либо плоский sources.
-      if (msg.thinking) parts.push(buildThinkingPart(msg.thinking, false, collapseByDefault));
+      if (msg.thinking) parts.push(buildThinkingPart(msg.thinking, false));
       if (msg.toolData?.calls?.length) {
         for (const sources of msg.toolData.calls) {
           parts.push(buildToolPart({ kind: 'web', status: 'success', query: '', sources }));
@@ -208,7 +205,6 @@ function toAikitMessage(msg: Message, collapseByDefault: boolean): TChatMessage 
       timestamp: msg.createdAt,
       content: parts,
       actions: buildAssistantActions(msg),
-      metadata: { promptTokens: msg.promptTokens, completionTokens: msg.completionTokens },
     };
   }
   return {
@@ -216,42 +212,13 @@ function toAikitMessage(msg: Message, collapseByDefault: boolean): TChatMessage 
     content: msg.content,
     id: String(msg.id),
     timestamp: msg.createdAt,
-    ...(msg.role === 'assistant'
-      ? {
-          actions: buildAssistantActions(msg),
-          metadata: { promptTokens: msg.promptTokens, completionTokens: msg.completionTokens },
-        }
-      : {}),
+    ...(msg.role === 'assistant' ? { actions: buildAssistantActions(msg) } : {}),
   };
 }
 
-// Экшены ответа ассистента: только копирование. Токены идут отдельным слотом
-// extraInfo (см. TokenInfo), чтобы CSS мог прижать их в правый угол футера.
+// Экшены ответа ассистента: только копирование.
 function buildAssistantActions(msg: Message): BaseMessageAction[] {
   return [{ actionType: 'copy', onClick: () => navigator.clipboard.writeText(msg.content) }];
-}
-
-// Реальный расход токенов «↑prompt ↓completion» — рендерится в правом углу
-// футера сообщения (через MessageList.assistantExtraInfo). Размер — gravity-токен
-// (.dx-tokens). Нет данных (частичный ответ) — не рисуем.
-function TokenInfo({ message }: { message: TAssistantMessage }) {
-  const meta = message.metadata as
-    | { promptTokens?: number | null; completionTokens?: number | null }
-    | undefined;
-  if (meta?.promptTokens == null || meta?.completionTokens == null) return null;
-  return (
-    <Text className="dx-tokens" color="secondary">
-      ↑{meta.promptTokens} ↓{meta.completionTokens}
-    </Text>
-  );
-}
-
-// Бэк льёт в LLM только последние 20 сообщений.
-const HISTORY_WINDOW = 20;
-
-// Грубая оценка: для кириллицы YandexGPT BPE даёт ~1 токен на 2–3 символа.
-function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 3);
 }
 
 interface Props {
@@ -266,18 +233,16 @@ export function ChatStream({ chatId, onUserMessage }: Props) {
   const startStream = useStreamStore((s) => s.startStream);
   const cancel = useStreamStore((s) => s.cancel);
   const error = useStreamStore((s) => s.error);
-  const model = useSettingsStore((s) => s.model);
-  const collapseThinkingByDefault = useSettingsStore((s) => s.collapseThinkingByDefault);
 
   // Парты собираются в порядке поступления: thinking, потом tool, потом
   // снова thinking (если модель «думает» над результатом поиска), и так
   // далее, заканчивается text-партом с финальным ответом.
-  const streamingParts = partsToAikitContent(parts, collapseThinkingByDefault);
+  const streamingParts = partsToAikitContent(parts);
 
   // Пока стрим запущен, но ни одного парта ещё нет — не показываем пустой
   // assistant-пузырь. Вместо него aikit нарисует Loader (status='submitted').
   const displayMessages: TChatMessage[] = [
-    ...messages.map((m) => toAikitMessage(m, collapseThinkingByDefault)),
+    ...messages.map((m) => toAikitMessage(m)),
     ...(streaming && parts.length > 0
       ? [
           {
@@ -317,20 +282,6 @@ export function ChatStream({ chatId, onUserMessage }: Props) {
           ? 'submitted'
           : 'ready'
       : 'ready';
-
-  const maxContext = getModel(model).maxContext;
-  const usedTokens = messages
-    .slice(-HISTORY_WINDOW)
-    .reduce((sum, m) => sum + estimateTokens(m.content), 0);
-
-  // Суммарный реальный расход по чату — сумма usage всех ответов ассистента.
-  const totalUsage = messages.reduce(
-    (acc, m) => ({
-      prompt: acc.prompt + (m.promptTokens ?? 0),
-      completion: acc.completion + (m.completionTokens ?? 0),
-    }),
-    { prompt: 0, completion: 0 },
-  );
 
   const handleSend = async (data: TSubmitData) => {
     if (!data.content.trim() || streaming) return;
@@ -377,7 +328,6 @@ export function ChatStream({ chatId, onUserMessage }: Props) {
           shouldParseIncompleteMarkdown={streaming}
           showActionsOnHover
           showTimestamp
-          assistantExtraInfo={TokenInfo}
           errorMessage={
             error ? { text: error.message, variant: 'error' as const } : undefined
           }
@@ -391,9 +341,6 @@ export function ChatStream({ chatId, onUserMessage }: Props) {
           onSend={handleSend}
           onCancel={async () => cancel()}
           status={streaming ? 'streaming' : 'ready'}
-          usedTokens={usedTokens}
-          maxContext={maxContext}
-          totalUsage={totalUsage}
         />
       </div>
     </div>
