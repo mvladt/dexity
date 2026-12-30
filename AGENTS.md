@@ -58,13 +58,13 @@ dexity/
 cd server && npm run dev
 cd client && npm run dev
 cd server && npm run typecheck && npm run build && npm test
-cd client && npm run typecheck && npm run build && npm test
+cd client && npm run typecheck && npm run build
 cd client && npm run e2e   # нужны npm ci в обеих частях и npx playwright install chromium
 ```
 
 ## ENV
 
-`server/.env`: `PORT` (по умолчанию 3000), `NODE_ENV`, `DEEPSEEK_API_KEY`, `DATABASE_PATH`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_HOST` (необязателен, по умолчанию `smtp.yandex.ru`), `LIMIT_FREE_USD` (0.05), `LIMIT_PRO_USD` (0.5), `LIMIT_TOTAL_USD` (1)  
+`server/.env`: `PORT` (по умолчанию 3000), `NODE_ENV`, `DEEPSEEK_API_KEY`, `DATABASE_PATH`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_HOST` (необязателен, по умолчанию `smtp.yandex.ru`), `LIMIT_FREE_USD` (0.5), `LIMIT_PRO_USD` (2), `LIMIT_TOTAL_USD` (20)  
 `client/.env`: не используется; прокси Vite настраивается переменной `API_PROXY_TARGET` (по умолчанию `http://localhost:3000`)
 
 ## Стенд

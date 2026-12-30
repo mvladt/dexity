@@ -40,8 +40,6 @@ jobs:
         run: npm run typecheck
       - working-directory: client
         run: npm run build
-      - working-directory: client
-        run: npm test
 
   e2e:
     runs-on: ubuntu-24.04

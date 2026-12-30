@@ -12,15 +12,12 @@ const codes = new Map<string, string>();
 const failed = new Set<string>();
 
 function answer(question: string) {
-  const fact = 'Небо голубое из-за рассеяния света';
   const text = [
     `Ответ на вопрос: ${question}`,
-    `${fact}.`,
+    'Небо голубое из-за рассеяния света.',
     '| Цвет | Длина волны |\n| --- | --- |\n| голубой | 470 нм |',
     "```js\nconst sky = 'blue';\n```",
   ].join('\n\n');
-  // Индексы цитаты — в Unicode code points, как у DeepSeek.
-  const end = Array.from(text.slice(0, text.indexOf(fact) + fact.length)).length;
   const url = 'https://example.org/sky#1';
   return [
     {
@@ -42,7 +39,7 @@ function answer(question: string) {
         {
           type: 'output_text',
           text,
-          annotations: [{ type: 'url_citation', url, title: 'Цвет неба', start_index: 0, end_index: end }],
+          annotations: [{ type: 'url_citation', url, title: 'Цвет неба', start_index: 0, end_index: 5 }],
         },
       ],
     },

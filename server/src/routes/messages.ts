@@ -71,7 +71,7 @@ function rowToMessage(row: MessageRow): Message {
       id: row.id,
       chatId: row.chatId,
       role: 'user',
-      parts: [{ type: 'text', text: row.content, citations: [] }],
+      parts: [{ type: 'text', text: row.content }],
       createdAt: row.createdAt,
     };
   }

@@ -12,9 +12,9 @@ const envSchema = z
     SMTP_USER: z.string().min(1).optional(),
     SMTP_PASSWORD: z.string().min(1).optional(),
     SMTP_HOST: z.string().min(1).default('smtp.yandex.ru'),
-    LIMIT_FREE_USD: z.coerce.number().positive().default(0.05),
-    LIMIT_PRO_USD: z.coerce.number().positive().default(0.5),
-    LIMIT_TOTAL_USD: z.coerce.number().positive().default(1),
+    LIMIT_FREE_USD: z.coerce.number().positive().default(0.5),
+    LIMIT_PRO_USD: z.coerce.number().positive().default(2),
+    LIMIT_TOTAL_USD: z.coerce.number().positive().default(20),
   })
   .superRefine((data, ctx) => {
     const hasUser = Boolean(data.SMTP_USER);

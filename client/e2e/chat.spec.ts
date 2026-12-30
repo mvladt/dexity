@@ -62,22 +62,26 @@ test('гость входит по коду из письма и попадае�
   await expect(page.getByRole('menuitem', { name: email })).toBeVisible();
 });
 
-test('ответ показывает шаги поиска, номер источника и список источников', async ({ page }) => {
+test('ответ показывает шаги поиска без номеров и списка источников', async ({ page }) => {
   await signIn(page);
   const text = question('Почему небо голубое');
   await ask(page, text);
 
   const check = async () => {
     await expect(reply(page, text)).toBeVisible();
-    await expect(page.getByRole('link', { name: '[1]' })).toHaveAttribute('href', 'https://example.org/sky');
-    await expect(page.getByText('Источники', { exact: true })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'example.org — Цвет неба' })).toBeVisible();
     await expect(page.getByRole('cell', { name: '470 нм' })).toBeVisible();
     await expect(page.getByRole('code')).toHaveText("const sky = 'blue';");
+    await expect(page.getByText('[1]')).toHaveCount(0);
+    await expect(page.getByText('Источники', { exact: true })).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Поисков: 1' }).click();
     await expect(page.getByText('Поиск в интернете', { exact: true })).toBeVisible();
     await expect(page.getByText('«почему небо голубое»')).toBeVisible();
+    await page.getByRole('button', { name: 'Найдено: 1' }).click();
+    await expect(page.getByRole('link', { name: 'example.org — Цвет неба' })).toHaveAttribute(
+      'href',
+      'https://example.org/sky',
+    );
   };
 
   await check();

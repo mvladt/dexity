@@ -17,7 +17,7 @@ import type { Chat, UsageInfo } from '../types';
 const WELCOME = {
   image: <Logo size="xl" />,
   title: 'Чем могу помочь?',
-  description: 'Ищу в интернете, отвечаю и показываю источники',
+  description: 'Ищу в интернете и отвечаю на вопросы',
   suggestions: [
     { id: 'news', title: 'Что нового в мире ИИ за неделю?' },
     { id: 'weather', title: 'Какая погода в Казани на выходных?' },

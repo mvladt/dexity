@@ -1,8 +1,7 @@
 import { ActivityList, type ActivityStep } from '@gravity-ui/aikit';
 import { Globe, Magnifier } from '@gravity-ui/icons';
-import { Disclosure, Flex, Icon, Text } from '@gravity-ui/uikit';
+import { Disclosure, Flex, Icon, Link, Text } from '@gravity-ui/uikit';
 import type { Part } from '../types';
-import { ExternalLink, hostOf, PageLink } from './sources';
 
 export type StepPart = Exclude<Part, { type: 'text' }>;
 
@@ -12,6 +11,30 @@ const STEP_TYPES = {
   search: { icon: <Icon data={Magnifier} size={16} /> },
   read: { icon: <Icon data={Globe} size={16} /> },
 };
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
+
+function ExternalLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <Link href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+    </Link>
+  );
+}
+
+function PageLink({ url, title }: { url: string; title: string }) {
+  return (
+    <Text ellipsis title={title || url}>
+      <ExternalLink href={url}>{title ? `${hostOf(url)} — ${title}` : hostOf(url)}</ExternalLink>
+    </Text>
+  );
+}
 
 function isLoading(part: StepPart): boolean {
   return part.type !== 'thinking' && part.status === 'loading';
