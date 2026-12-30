@@ -1,20 +1,15 @@
-import type { MessageToolData, SSEEvent } from '../types';
+import type { Message, Part, SSEEvent } from '../types';
 import { useAuthStore } from '../stores/authStore';
 
 const BASE = import.meta.env.VITE_API_URL ?? '';
 
+type ErrorCode = Extract<SSEEvent, { type: 'error' }>['code'];
+
 interface StreamCallbacks {
-  onThinkingDelta?: (delta: string) => void;
-  onDelta: (delta: string) => void;
-  onTool?: (tool: Extract<SSEEvent, { type: 'tool' }>['tool']) => void;
-  onDone: (
-    fullContent: string,
-    assistantMessageId: number,
-    fullThinking?: string,
-    fullTool?: MessageToolData,
-    chatTitle?: string,
-  ) => void;
-  onError: (code: 'auth' | 'quota' | 'server', message: string) => void;
+  onPart: (index: number, part: Part) => void;
+  onDelta: (index: number, delta: string) => void;
+  onDone: (message: Message, chatTitle?: string) => void;
+  onError: (code: ErrorCode, message: string) => void;
   signal?: AbortSignal;
 }
 
@@ -42,7 +37,7 @@ export async function streamMessages(
     });
   } catch {
     if (signal?.aborted) return;
-    callbacks.onError('server', 'Сервис недоступен, попробуйте позже');
+    callbacks.onError('server', 'Сервис временно недоступен, попробуйте позже');
     return;
   }
 
@@ -50,7 +45,7 @@ export async function streamMessages(
     if (res.status === 401) {
       useAuthStore.getState().clearToken();
       window.location.href = '/login';
-      callbacks.onError('auth', 'Unauthorized');
+      callbacks.onError('server', 'Unauthorized');
     } else if (res.status === 404) {
       callbacks.onError('server', 'Chat not found');
     } else {
@@ -81,20 +76,12 @@ export async function streamMessages(
             continue;
           }
 
-          if (event.type === 'thinking_delta') {
-            callbacks.onThinkingDelta?.(event.delta);
+          if (event.type === 'part') {
+            callbacks.onPart(event.index, event.part);
           } else if (event.type === 'delta') {
-            callbacks.onDelta(event.delta);
-          } else if (event.type === 'tool') {
-            callbacks.onTool?.(event.tool);
+            callbacks.onDelta(event.index, event.delta);
           } else if (event.type === 'done') {
-            callbacks.onDone(
-              event.fullContent,
-              event.assistantMessageId,
-              event.fullThinking,
-              event.fullTool,
-              event.chatTitle,
-            );
+            callbacks.onDone(event.message, event.chatTitle);
           } else if (event.type === 'error') {
             callbacks.onError(event.code, event.message);
           }

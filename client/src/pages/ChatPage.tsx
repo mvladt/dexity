@@ -51,7 +51,7 @@ export function ChatPage() {
       id: Date.now(),
       chatId: activeChat.id,
       role: 'user' as const,
-      content,
+      parts: [{ type: 'text', text: content, citations: [] }],
       createdAt: new Date().toISOString(),
     });
   };
@@ -64,7 +64,7 @@ export function ChatPage() {
         id: Date.now(),
         chatId: chat.id,
         role: 'user',
-        content,
+        parts: [{ type: 'text', text: content, citations: [] }],
         createdAt: new Date().toISOString(),
       });
       startStream(chat.id, content);
@@ -86,7 +86,7 @@ export function ChatPage() {
         <EmptyContainer
           image={<div className="empty-logo">D</div>}
           title="Чем могу помочь?"
-          description="Dexity — персональный AI-чат на Yandex Cloud · Qwen, DeepSeek и AliceAI"
+          description="Dexity — персональный AI-чат на DeepSeek"
           suggestions={SUGGESTIONS}
           onSuggestionClick={handleSuggestion}
           alignment={{ image: 'center', title: 'center', description: 'center' }}
