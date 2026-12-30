@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Flex, Icon, Text, TextInput } from '@gravity-ui/uikit';
 import { ArrowRight } from '@gravity-ui/icons';
-import { useAuthStore } from '../stores/authStore';
 import { api, ApiError } from '../services/api';
 import { AuthCard } from '../components/AuthCard';
 
@@ -22,7 +21,7 @@ function errorText(err: unknown, fallback: string): string {
   return fallback;
 }
 
-export function LoginPage() {
+export function LoginPage({ onLogin }: { onLogin: (email: string) => void }) {
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -31,7 +30,6 @@ export function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [cooldown, setCooldown] = useState(0);
 
-  const setUser = useAuthStore((s) => s.setUser);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -74,7 +72,7 @@ export function LoginPage() {
         email: email.trim(),
         code,
       });
-      setUser({ email: res.email });
+      onLogin(res.email);
       navigate('/', { replace: true });
     } catch (err) {
       setError(errorText(err, 'Не удалось войти, попробуйте ещё раз'));

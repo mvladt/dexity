@@ -41,7 +41,7 @@ export interface Message {
 export type SSEEvent =
   | { type: 'part'; index: number; part: Part }
   | { type: 'delta'; index: number; delta: string }
-  | { type: 'done'; message: Message; chatTitle?: string }
+  | { type: 'done'; message: Message }
   | { type: 'error'; code: 'rate_limit' | 'moderation' | 'server'; message: string };
 
 export type Plan = 'free' | 'pro';

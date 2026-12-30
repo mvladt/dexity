@@ -1,0 +1,26 @@
+/* Лента и поле ввода — по центру, не шире 860px. */
+.dx-chat {
+  --dx-chat-inline-padding: max(var(--g-spacing-4), calc((100% - 860px) / 2));
+  --g-aikit-chat-content-message-list-inline-padding: var(--dx-chat-inline-padding);
+  --g-aikit-chat-container-footer-padding: var(--g-spacing-3) var(--dx-chat-inline-padding);
+  --g-aikit-empty-container-suggestions-max-width: 560px;
+  --g-aikit-empty-container-suggestions-align-self: center;
+}
+
+/* Длинный адрес почты переносится, а не уезжает за край меню и экрана. */
+.g-menu {
+  max-width: min(360px, calc(100vw - var(--g-spacing-8)));
+}
+
+.g-menu-item,
+.g-aikit-header__menu-item span {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Сообщения об отказе висят сверху: снизу они закрывали поле ввода с возвращённым текстом. */
+.g-toaster {
+  inset-block-start: calc(var(--g-spacing-10) + var(--g-spacing-5));
+  inset-block-end: auto;
+}

@@ -73,11 +73,11 @@ test('два пользователя видят только свои чаты,
   const ownerCookie = await login('owner@example.com');
   const otherCookie = await login('other@example.com');
 
-  const created = await call(ownerCookie, 'POST', '/api/chats', { title: 'Мой чат' });
+  const created = await call(ownerCookie, 'POST', '/api/chats', { content: 'Мой чат' });
   assert.equal(created.status, 201);
   const chat = (await created.json()) as { id: number; title: string };
 
-  const otherCreated = await call(otherCookie, 'POST', '/api/chats', { title: 'Чат другого' });
+  const otherCreated = await call(otherCookie, 'POST', '/api/chats', { content: 'Чат другого' });
   assert.equal(otherCreated.status, 201);
   const otherChat = (await otherCreated.json()) as { id: number };
 

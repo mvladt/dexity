@@ -9,7 +9,6 @@ import {
   deleteUserMessage,
   insertAssistantMessage,
   touchChat,
-  retitleChat,
   type MessageRow,
 } from '../db/queries.js';
 import { DeepSeekHttpError } from '../services/llm.js';
@@ -54,13 +53,6 @@ function buildInstructions(timeZone?: string): string {
   const tz = isValidTimeZone(timeZone) ? timeZone! : 'Europe/Moscow';
   const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'long', timeZone: tz }).format(new Date());
   return `Текущая дата: ${date}. Часовой пояс пользователя: ${tz}. Отвечай на языке пользователя.`;
-}
-
-function buildTitle(content: string): string {
-  const text = content.trim().replace(/\s+/g, ' ');
-  if (text.length <= 50) return text;
-  const cut = text.lastIndexOf(' ', 50);
-  return (cut > 0 ? text.slice(0, cut) : text.slice(0, 50)) + '…';
 }
 
 function parseOutput(json: string | null): DeepSeekItem[] {
@@ -203,9 +195,6 @@ const messagesRoute: FastifyPluginAsync<{ now: () => number }> = async (fastify,
       // вставляем его второй раз и не дублируем во входе DeepSeek.
       const last = history.at(-1);
       const isRetry = last?.role === 'user' && last.content === userContent;
-      const userMessagesBefore =
-        history.filter((m) => m.role === 'user').length - (isRetry ? 1 : 0);
-
       const userMessageId = isRetry ? last!.id : insertUserMessage(chatId, userId, userContent);
 
       const input = historyToInput(history);
@@ -261,29 +250,18 @@ const messagesRoute: FastifyPluginAsync<{ now: () => number }> = async (fastify,
         }
       };
 
-      async function persistAssistant(
-        output: DeepSeekItem[],
-      ): Promise<{ message: Message; chatTitle?: string } | null> {
+      async function persistAssistant(output: DeepSeekItem[]): Promise<Message | null> {
         if (saved || output.length === 0) return null;
         const inserted = insertAssistantMessage(chatId, userId, JSON.stringify(output));
         saved = true;
         touchChat(chatId, userId);
 
-        let chatTitle: string | undefined;
-        if (userMessagesBefore === 0) {
-          chatTitle = buildTitle(userContent);
-          retitleChat(chatId, userId, chatTitle);
-        }
-
         return {
-          message: {
-            id: inserted.id,
-            chatId,
-            role: 'assistant',
-            parts: outputToParts(output),
-            createdAt: inserted.createdAt,
-          },
-          ...(chatTitle ? { chatTitle } : {}),
+          id: inserted.id,
+          chatId,
+          role: 'assistant',
+          parts: outputToParts(output),
+          createdAt: inserted.createdAt,
         };
       }
 
@@ -303,14 +281,8 @@ const messagesRoute: FastifyPluginAsync<{ now: () => number }> = async (fastify,
           throw new Error('DeepSeek returned empty output');
         }
 
-        const persisted = await persistAssistant(finalOutput);
-        if (persisted) {
-          writeSSE(reply.raw, {
-            type: 'done',
-            message: persisted.message,
-            ...(persisted.chatTitle ? { chatTitle: persisted.chatTitle } : {}),
-          });
-        }
+        const message = await persistAssistant(finalOutput);
+        if (message) writeSSE(reply.raw, { type: 'done', message });
       } catch (err) {
         if (abort.signal.aborted) return;
         const mapped = mapError(err);

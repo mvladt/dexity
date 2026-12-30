@@ -2,20 +2,17 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { ChatContainer } from '@gravity-ui/aikit';
 import type { ChatType, TChatMessage } from '@gravity-ui/aikit';
-import { ArrowRightFromSquare, Person } from '@gravity-ui/icons';
-import { Icon } from '@gravity-ui/uikit';
+import '@gravity-ui/aikit/styles';
+import './ChatPage.css';
+import { ArrowRightFromSquare, ChartColumn, Person } from '@gravity-ui/icons';
+import { Dialog, Icon, Text } from '@gravity-ui/uikit';
 import { toaster } from '@gravity-ui/uikit/toaster-singleton';
 import { Logo } from '../components/Logo';
-import {
-  ASSISTANT_ACTIONS,
-  toAikitMessage,
-  toAssistantContent,
-  toIsoDate,
-} from '../components/messages';
+import { RENDERERS, toAikitMessage, toReplyMessage } from '../components/messages';
 import { useConversation } from '../hooks/useConversation';
 import { api } from '../services/api';
-import { useAuthStore } from '../stores/authStore';
-import type { Chat } from '../types';
+import { formatResetTime, toIsoDate } from '../services/time';
+import type { Chat, UsageInfo } from '../types';
 
 const WELCOME = {
   image: <Logo size="xl" />,
@@ -45,7 +42,22 @@ function toast(title: string) {
   toaster.add({ name: title, title, theme: 'danger' });
 }
 
-export function ChatPage() {
+// Отказ в приёме вопроса висит, пока его не закроют или не отправят следующий.
+const REJECTED_TOAST = 'rejected';
+
+function usageLabel({ plan, percent, resetAt }: UsageInfo): string {
+  const label = `${plan === 'pro' ? 'Pro' : 'Free'} · использовано ${percent}%`;
+  return resetAt ? `${label}, сброс ${formatResetTime(resetAt)}` : label;
+}
+
+// Пока идёт ответ, Enter не должен его останавливать: AIKit отправляет по нему «Стоп».
+function holdEnter(event: React.KeyboardEvent) {
+  if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+    event.preventDefault();
+  }
+}
+
+export default function ChatPage({ email }: { email: string }) {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const chatParam = useMatch('/chat/:chatId')?.params.chatId;
@@ -53,16 +65,25 @@ export function ChatPage() {
   const routeId =
     pathname === '/' ? null : /^\d+$/.test(chatParam ?? '') ? Number(chatParam) : undefined;
 
-  const email = useAuthStore((s) => s.user?.email ?? '');
-  const logout = useAuthStore((s) => s.logout);
   const isMobile = useSyncExternalStore(watchMobile, () => window.matchMedia(MOBILE_QUERY).matches);
   const [chats, setChats] = useState<Chat[]>([]);
+  const [usage, setUsage] = useState<UsageInfo>();
+  const [confirm, setConfirm] = useState<{
+    open: boolean;
+    name: string;
+    answer: (ok: boolean) => void;
+  }>({ open: false, name: '', answer: () => {} });
 
-  const refreshChats = () => {
+  const refresh = () => {
     api
       .get<Chat[]>('/api/chats')
       .then(setChats)
       .catch(() => toast('Не удалось загрузить историю'));
+    // Расход — только строка в меню: ошибку не показываем.
+    api
+      .get<UsageInfo>('/api/usage')
+      .then(setUsage)
+      .catch(() => {});
   };
 
   const goHome = (message?: string) => {
@@ -75,8 +96,16 @@ export function ChatPage() {
       setChats((list) => [chat, ...list]);
       navigate(`/chat/${chat.id}`);
     },
-    onReplyEnd: refreshChats,
+    onReplyEnd: refresh,
     onNotFound: () => goHome('Чат не найден'),
+    onRejected: (title, emptyChatId) => {
+      toaster.add({ name: REJECTED_TOAST, title, theme: 'danger', autoHiding: false });
+      if (emptyChatId === null) return refresh();
+      // Пустой чат в истории не оставляем.
+      setChats((list) => list.filter((c) => c.id !== emptyChatId));
+      if (window.location.pathname === `/chat/${emptyChatId}`) goHome();
+      void api.delete(`/api/chats/${emptyChatId}`).finally(refresh);
+    },
   });
 
   useEffect(() => {
@@ -85,20 +114,12 @@ export function ChatPage() {
       return;
     }
     open(routeId);
-    refreshChats();
+    refresh();
   }, [pathname]);
 
   const history = useMemo(() => state.messages.map(toAikitMessage), [state.messages]);
   const messages: TChatMessage[] = state.reply?.parts.some(Boolean)
-    ? [
-        ...history,
-        {
-          id: 'reply',
-          role: 'assistant',
-          content: toAssistantContent(state.reply.parts, true),
-          timestamp: state.reply.startedAt,
-        },
-      ]
+    ? [...history, toReplyMessage(state.reply.parts, state.reply.startedAt)]
     : history;
 
   const status = state.reply
@@ -122,6 +143,7 @@ export function ChatPage() {
       : { id: String(state.chatId), name: title ?? '', createTime: null };
 
   const sendMessage = async (content: string) => {
+    toaster.remove(REJECTED_TOAST);
     try {
       return (await send(content)) ? undefined : false;
     } catch (err) {
@@ -135,7 +157,19 @@ export function ChatPage() {
     setChats((list) => list.map((c) => (c.id === updated.id ? updated : c)));
   };
 
+  const confirmDelete = (name: string) =>
+    new Promise<boolean>((resolve) => {
+      const answer = (ok: boolean) => {
+        setConfirm((c) => ({ ...c, open: false }));
+        resolve(ok);
+      };
+      setConfirm({ open: true, name, answer });
+    });
+
   const deleteChat = async (chat: ChatType) => {
+    // На телефоне AIKit спрашивает подтверждение сам. Отказ — это исключение:
+    // иначе список уберёт строку, как будто чат удалён.
+    if (!isMobile && !(await confirmDelete(chat.name))) throw new Error('Удаление отменено');
     const id = Number(chat.id);
     if (id === state.chatId) stop();
     try {
@@ -148,60 +182,100 @@ export function ChatPage() {
     if (id === routeId) goHome();
   };
 
+  const logout = async () => {
+    try {
+      await api.post('/api/auth/logout', {});
+      window.location.href = '/login';
+    } catch {
+      toast('Не удалось выйти, попробуйте ещё раз');
+    }
+  };
+
+  const info = (id: string, label: string, icon: typeof Person) => ({
+    id,
+    label,
+    icon: <Icon data={icon} />,
+    disabled: true,
+    onClick: () => {},
+  });
+
   return (
-    <ChatContainer
-      className="dx-chat"
-      isMobile={isMobile}
-      chats={historyChats}
-      activeChat={activeChat}
-      messages={messages}
-      status={status}
-      error={state.error ? new Error(state.error.text) : null}
-      onRetry={state.error?.retry}
-      onSendMessage={(data) => sendMessage(data.content)}
-      onCancel={async () => stop()}
-      onSelectChat={(chat) => {
-        if (Number(chat.id) !== routeId) navigate(`/chat/${chat.id}`);
-      }}
-      onCreateChat={() => {
-        if (routeId !== null) navigate('/');
-      }}
-      onDeleteChat={deleteChat}
-      historyLayout="adaptive"
-      historySidebarResize
-      historyProps={{
-        confirmDeleteOnMobile: true,
-        rename: {
-          validateName: (name) => (name.length > 200 ? 'Не длиннее 200 символов' : undefined),
-          onRename: renameChat,
-        },
-      }}
-      headerProps={{
-        title: title ?? 'Dexity',
-        icon: <Logo size="s" />,
-        menuItems: [
-          {
-            id: 'email',
-            label: email,
-            icon: <Icon data={Person} />,
-            disabled: true,
-            onClick: () => {},
+    <>
+      <ChatContainer
+        className="dx-chat"
+        isMobile={isMobile}
+        chats={historyChats}
+        activeChat={activeChat}
+        messages={messages}
+        status={status}
+        error={state.error ? new Error(state.error.text) : null}
+        onRetry={state.error?.retry}
+        onSendMessage={(data) => sendMessage(data.content)}
+        onCancel={async () => stop()}
+        onSelectChat={(chat) => {
+          if (Number(chat.id) !== routeId) navigate(`/chat/${chat.id}`);
+        }}
+        onCreateChat={() => {
+          if (routeId !== null) navigate('/');
+        }}
+        onDeleteChat={deleteChat}
+        historyLayout="adaptive"
+        historySidebarResize
+        historyProps={{
+          confirmDeleteOnMobile: true,
+          rename: {
+            validateName: (name) => (name.length > 200 ? 'Не длиннее 200 символов' : undefined),
+            onRename: renameChat,
           },
-          {
-            id: 'logout',
-            label: 'Выйти',
-            icon: <Icon data={ArrowRightFromSquare} />,
-            onClick: () => void logout().catch(() => toast('Не удалось выйти, попробуйте ещё раз')),
+        }}
+        headerProps={{
+          title: title ?? 'Dexity',
+          icon: <Logo size="s" />,
+          menuItems: [
+            info('email', email, Person),
+            ...(usage ? [info('usage', usageLabel(usage), ChartColumn)] : []),
+            {
+              id: 'logout',
+              label: 'Выйти',
+              icon: <Icon data={ArrowRightFromSquare} />,
+              onClick: () => void logout(),
+            },
+          ],
+        }}
+        welcomeConfig={WELCOME}
+        preserveDrafts
+        showActionsOnHover={!isMobile}
+        shouldParseIncompleteMarkdown={status === 'streaming'}
+        openMarkdownLinksInNewTab
+        messageListConfig={{ showTimestamp: true, messageRendererRegistry: RENDERERS }}
+        promptInputProps={{
+          bodyProps: {
+            autoFocus: !isMobile,
+            controlProps: { onKeyDownCapture: state.reply ? holdEnter : undefined },
           },
-        ],
-      }}
-      welcomeConfig={WELCOME}
-      preserveDrafts
-      showActionsOnHover={!isMobile}
-      shouldParseIncompleteMarkdown={status === 'streaming'}
-      openMarkdownLinksInNewTab
-      messageListConfig={{ showTimestamp: true, assistantActions: ASSISTANT_ACTIONS }}
-      promptInputProps={{ bodyProps: { autoFocus: !isMobile } }}
-    />
+        }}
+      />
+      <Dialog
+        open={confirm.open}
+        onOpenChange={(open) => !open && confirm.answer(false)}
+        maxWidth="s"
+        fullWidth
+        initialFocus="cancel"
+      >
+        <Dialog.Header caption="Удалить чат?" />
+        <Dialog.Body>
+          <Text variant="body-2" wordBreak="break-word">
+            «{confirm.name}» и все сообщения в нём будут удалены без возможности восстановления.
+          </Text>
+        </Dialog.Body>
+        <Dialog.Footer
+          textButtonApply="Удалить"
+          propsButtonApply={{ view: 'outlined-danger' }}
+          textButtonCancel="Отмена"
+          onClickButtonApply={() => confirm.answer(true)}
+          onClickButtonCancel={() => confirm.answer(false)}
+        />
+      </Dialog>
+    </>
   );
 }
