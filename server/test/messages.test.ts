@@ -30,18 +30,24 @@ const fakePort = (fake.address() as { port: number }).port;
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dexity-test-'));
 process.env.NODE_ENV = 'test';
 process.env.PORT = '3001';
-process.env.ACCESS_TOKEN = 'test-token';
 process.env.DEEPSEEK_API_KEY = 'test-key';
 process.env.DEEPSEEK_BASE_URL = `http://127.0.0.1:${fakePort}`;
 process.env.DATABASE_PATH = path.join(tmpDir, 'test.sqlite3');
-process.env.CORS_ORIGIN = 'http://localhost:5173';
+delete process.env.SMTP_USER;
+delete process.env.SMTP_PASSWORD;
+
+const sentCodes: string[] = [];
 
 const { buildApp } = await import('../src/app.js');
 const { migrate } = await import('../src/db/migrate.js');
 const { sqlite } = await import('../src/db/client.js');
 
 migrate(sqlite);
-const app = await buildApp();
+const app = await buildApp({
+  sendCode: async (_email, code) => {
+    sentCodes.push(code);
+  },
+});
 await app.listen({ port: 0, host: '127.0.0.1' });
 const appPort = (app.server.address() as { port: number }).port;
 const BASE = `http://127.0.0.1:${appPort}`;
@@ -55,11 +61,33 @@ after(async () => {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+let cookie = '';
+
+async function login() {
+  const email = 'user@example.com';
+  const codeRes = await fetch(`${BASE}/api/auth/code`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  assert.equal(codeRes.status, 200);
+  const code = sentCodes.at(-1)!;
+  const loginRes = await fetch(`${BASE}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code }),
+  });
+  assert.equal(loginRes.status, 200);
+  cookie = loginRes.headers.get('set-cookie')!.split(';')[0];
+}
+
+await login();
+
 async function api(pathname: string, init: RequestInit = {}) {
   return fetch(`${BASE}${pathname}`, {
     ...init,
     headers: {
-      Authorization: 'Bearer test-token',
+      Cookie: cookie,
       'Content-Type': 'application/json',
       ...(init.headers ?? {}),
     },
@@ -76,7 +104,7 @@ function streamChat(chatId: number, content: string, signal?: AbortSignal) {
   return fetch(`${BASE}/api/chats/${chatId}/messages/stream`, {
     method: 'POST',
     headers: {
-      Authorization: 'Bearer test-token',
+      Cookie: cookie,
       'Content-Type': 'application/json',
     },
     body: JSON.stringify({ content, timeZone: 'Europe/Moscow' }),

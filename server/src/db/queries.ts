@@ -1,5 +1,25 @@
 import { sqlite } from './client.js';
 
+export interface UserRow {
+  id: number;
+  email: string;
+}
+
+export interface SessionRow {
+  userId: number;
+  email: string;
+  expiresAt: number;
+  renewedAt: number;
+}
+
+export interface LoginCodeRow {
+  email: string;
+  codeHash: string;
+  expiresAt: number;
+  attempts: number;
+  createdAt: number;
+}
+
 export interface ChatRow {
   id: number;
   userId: number;
@@ -20,6 +40,129 @@ export interface MessageRow {
 const CHAT_COLUMNS = `id, user_id AS userId, title, created_at AS createdAt, updated_at AS updatedAt`;
 const MESSAGE_COLUMNS = `id, chat_id AS chatId, role, content, output, created_at AS createdAt`;
 
+// ── Users и сессии ──────────────────────────────────────────
+
+export function getUserByEmail(email: string): UserRow | undefined {
+  return sqlite
+    .prepare(`SELECT id, email FROM users WHERE email = ?`)
+    .get(email) as unknown as UserRow | undefined;
+}
+
+export function createUser(email: string): UserRow {
+  return sqlite
+    .prepare(`INSERT INTO users (email) VALUES (?) RETURNING id, email`)
+    .get(email) as unknown as UserRow;
+}
+
+export function insertSession(
+  tokenHash: string,
+  userId: number,
+  expiresAt: number,
+  renewedAt: number,
+): void {
+  sqlite
+    .prepare(`INSERT INTO sessions (token_hash, user_id, expires_at, renewed_at) VALUES (?, ?, ?, ?)`)
+    .run(tokenHash, userId, expiresAt, renewedAt);
+}
+
+export function getSessionByHash(tokenHash: string): SessionRow | undefined {
+  return sqlite
+    .prepare(
+      `SELECT s.user_id AS userId, u.email, s.expires_at AS expiresAt, s.renewed_at AS renewedAt
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.token_hash = ?`,
+    )
+    .get(tokenHash) as unknown as SessionRow | undefined;
+}
+
+export function deleteSessionByHash(tokenHash: string): boolean {
+  const result = sqlite.prepare(`DELETE FROM sessions WHERE token_hash = ?`).run(tokenHash);
+  return result.changes > 0;
+}
+
+export function deleteExpiredSessions(now: number): void {
+  sqlite.prepare(`DELETE FROM sessions WHERE expires_at <= ?`).run(now);
+}
+
+export function updateSessionExpiry(tokenHash: string, expiresAt: number, renewedAt: number): void {
+  sqlite
+    .prepare(`UPDATE sessions SET expires_at = ?, renewed_at = ? WHERE token_hash = ?`)
+    .run(expiresAt, renewedAt, tokenHash);
+}
+
+// ── Коды входа и лимиты писем ───────────────────────────────
+
+export function getLoginCode(email: string): LoginCodeRow | undefined {
+  return sqlite
+    .prepare(
+      `SELECT email, code_hash AS codeHash, expires_at AS expiresAt, attempts, created_at AS createdAt
+       FROM login_codes WHERE email = ?`,
+    )
+    .get(email) as unknown as LoginCodeRow | undefined;
+}
+
+export function upsertLoginCode(
+  email: string,
+  codeHash: string,
+  expiresAt: number,
+  createdAt: number,
+): void {
+  sqlite
+    .prepare(
+      `INSERT INTO login_codes (email, code_hash, expires_at, attempts, created_at)
+       VALUES (?, ?, ?, 0, ?)
+       ON CONFLICT(email) DO UPDATE SET
+         code_hash = excluded.code_hash,
+         expires_at = excluded.expires_at,
+         attempts = 0,
+         created_at = excluded.created_at`,
+    )
+    .run(email, codeHash, expiresAt, createdAt);
+}
+
+export function updateLoginCodeAttempts(email: string, attempts: number): void {
+  sqlite.prepare(`UPDATE login_codes SET attempts = ? WHERE email = ?`).run(attempts, email);
+}
+
+export function deleteLoginCode(email: string): void {
+  sqlite.prepare(`DELETE FROM login_codes WHERE email = ?`).run(email);
+}
+
+export function getLastEmailSendAt(email: string): number | undefined {
+  const row = sqlite
+    .prepare(`SELECT MAX(sent_at) AS last FROM email_sends WHERE email = ?`)
+    .get(email) as { last: number | null };
+  return row.last ?? undefined;
+}
+
+export function countEmailSendsSince(email: string, since: number): number {
+  const row = sqlite
+    .prepare(`SELECT COUNT(*) AS count FROM email_sends WHERE email = ? AND sent_at > ?`)
+    .get(email, since) as { count: number };
+  return row.count;
+}
+
+export function countAllSendsSince(since: number): number {
+  const row = sqlite
+    .prepare(`SELECT COUNT(*) AS count FROM email_sends WHERE sent_at > ?`)
+    .get(since) as { count: number };
+  return row.count;
+}
+
+export function reserveEmailSend(email: string, sentAt: number): number {
+  const row = sqlite
+    .prepare(`INSERT INTO email_sends (email, sent_at) VALUES (?, ?) RETURNING id`)
+    .get(email, sentAt) as { id: number };
+  return row.id;
+}
+
+export function deleteEmailSend(id: number): void {
+  sqlite.prepare(`DELETE FROM email_sends WHERE id = ?`).run(id);
+}
+
+// ── Чаты и сообщения (все запросы фильтруются по владельцу) ─
+
 export function listChats(userId: number): ChatRow[] {
   return sqlite
     .prepare(`SELECT ${CHAT_COLUMNS} FROM chats WHERE user_id = ? ORDER BY updated_at DESC`)
@@ -32,55 +175,88 @@ export function createChat(userId: number, title: string): ChatRow {
     .get(userId, title) as unknown as ChatRow;
 }
 
-export function renameChat(id: number, title: string): ChatRow | undefined {
+export function renameChat(id: number, userId: number, title: string): ChatRow | undefined {
   return sqlite
-    .prepare(`UPDATE chats SET title = ? WHERE id = ? RETURNING ${CHAT_COLUMNS}`)
-    .get(title, id) as unknown as ChatRow | undefined;
+    .prepare(
+      `UPDATE chats SET title = ? WHERE id = ? AND user_id = ? RETURNING ${CHAT_COLUMNS}`,
+    )
+    .get(title, id, userId) as unknown as ChatRow | undefined;
 }
 
-export function deleteChat(id: number): boolean {
-  const result = sqlite.prepare(`DELETE FROM chats WHERE id = ?`).run(id);
+export function deleteChat(id: number, userId: number): boolean {
+  const result = sqlite.prepare(`DELETE FROM chats WHERE id = ? AND user_id = ?`).run(id, userId);
   return result.changes > 0;
 }
 
-export function getChatId(id: number): number | undefined {
-  const row = sqlite.prepare(`SELECT id FROM chats WHERE id = ?`).get(id) as { id: number } | undefined;
+export function getChatId(id: number, userId: number): number | undefined {
+  const row = sqlite
+    .prepare(`SELECT id FROM chats WHERE id = ? AND user_id = ?`)
+    .get(id, userId) as { id: number } | undefined;
   return row?.id;
 }
 
-export function touchChat(id: number): void {
-  sqlite.prepare(`UPDATE chats SET updated_at = datetime('now') WHERE id = ?`).run(id);
+export function touchChat(id: number, userId: number): void {
+  sqlite
+    .prepare(`UPDATE chats SET updated_at = datetime('now') WHERE id = ? AND user_id = ?`)
+    .run(id, userId);
 }
 
-export function retitleChat(id: number, title: string): void {
-  sqlite.prepare(`UPDATE chats SET title = ?, updated_at = datetime('now') WHERE id = ?`).run(title, id);
+export function retitleChat(id: number, userId: number, title: string): void {
+  sqlite
+    .prepare(`UPDATE chats SET title = ?, updated_at = datetime('now') WHERE id = ? AND user_id = ?`)
+    .run(title, id, userId);
 }
 
-export function listMessages(chatId: number): MessageRow[] {
+export function listMessages(chatId: number, userId: number): MessageRow[] {
   return sqlite
-    .prepare(`SELECT ${MESSAGE_COLUMNS} FROM messages WHERE chat_id = ? ORDER BY id ASC`)
-    .all(chatId) as unknown as MessageRow[];
+    .prepare(
+      `SELECT m.id, m.chat_id AS chatId, m.role, m.content, m.output, m.created_at AS createdAt
+       FROM messages m
+       JOIN chats c ON c.id = m.chat_id
+       WHERE m.chat_id = ? AND c.user_id = ?
+       ORDER BY m.id ASC`,
+    )
+    .all(chatId, userId) as unknown as MessageRow[];
 }
 
-export function insertUserMessage(chatId: number, content: string): number {
+export function insertUserMessage(chatId: number, userId: number, content: string): number {
   const row = sqlite
-    .prepare(`INSERT INTO messages (chat_id, role, content) VALUES (?, 'user', ?) RETURNING id`)
-    .get(chatId, content) as { id: number };
+    .prepare(
+      `INSERT INTO messages (chat_id, role, content)
+       SELECT ?, 'user', ?
+       WHERE EXISTS (SELECT 1 FROM chats WHERE id = ? AND user_id = ?)
+       RETURNING id`,
+    )
+    .get(chatId, content, chatId, userId) as { id: number } | undefined;
+  if (!row) throw new Error('Chat not found');
   return row.id;
 }
 
-export function deleteUserMessage(id: number): void {
-  sqlite.prepare(`DELETE FROM messages WHERE id = ? AND role = 'user'`).run(id);
+export function deleteUserMessage(id: number, userId: number): void {
+  sqlite
+    .prepare(
+      `DELETE FROM messages
+       WHERE id = ? AND role = 'user'
+         AND EXISTS (SELECT 1 FROM chats c WHERE c.id = messages.chat_id AND c.user_id = ?)`,
+    )
+    .run(id, userId);
 }
 
 export function insertAssistantMessage(
   chatId: number,
+  userId: number,
   output: string,
 ): { id: number; createdAt: string } {
-  return sqlite
+  const row = sqlite
     .prepare(
-      `INSERT INTO messages (chat_id, role, output) VALUES (?, 'assistant', ?)
+      `INSERT INTO messages (chat_id, role, output)
+       SELECT ?, 'assistant', ?
+       WHERE EXISTS (SELECT 1 FROM chats WHERE id = ? AND user_id = ?)
        RETURNING id, created_at AS createdAt`,
     )
-    .get(chatId, output) as unknown as { id: number; createdAt: string };
+    .get(chatId, output, chatId, userId) as
+    | { id: number; createdAt: string }
+    | undefined;
+  if (!row) throw new Error('Chat not found');
+  return row;
 }

@@ -1,9 +1,11 @@
 import { config } from './config.js';
 import { sqlite } from './db/client.js';
 import { migrate } from './db/migrate.js';
+import { deleteExpiredSessions } from './db/queries.js';
 import { buildApp } from './app.js';
 
 migrate(sqlite);
+deleteExpiredSessions(Date.now());
 
 const fastify = await buildApp();
 

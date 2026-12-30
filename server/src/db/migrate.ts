@@ -4,12 +4,40 @@ export function migrate(db: DatabaseSync) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id         INTEGER PRIMARY KEY AUTOINCREMENT,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      email      TEXT    NOT NULL UNIQUE,
+      created_at TEXT    NOT NULL DEFAULT (datetime('now'))
     );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT    PRIMARY KEY,
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at INTEGER NOT NULL,
+      renewed_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_sessions_user_id    ON sessions(user_id);
+    CREATE INDEX IF NOT EXISTS idx_sessions_expires_at ON sessions(expires_at);
+
+    CREATE TABLE IF NOT EXISTS login_codes (
+      email      TEXT    PRIMARY KEY,
+      code_hash  TEXT    NOT NULL,
+      expires_at INTEGER NOT NULL,
+      attempts   INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS email_sends (
+      id      INTEGER PRIMARY KEY AUTOINCREMENT,
+      email   TEXT    NOT NULL,
+      sent_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_email_sends_email_sent_at ON email_sends(email, sent_at);
+    CREATE INDEX IF NOT EXISTS idx_email_sends_sent_at       ON email_sends(sent_at);
 
     CREATE TABLE IF NOT EXISTS chats (
       id         INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id    INTEGER NOT NULL DEFAULT 1,
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       title      TEXT    NOT NULL DEFAULT 'Новый чат',
       created_at TEXT    NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT    NOT NULL DEFAULT (datetime('now'))
@@ -26,7 +54,5 @@ export function migrate(db: DatabaseSync) {
 
     CREATE INDEX IF NOT EXISTS idx_messages_chat_id ON messages(chat_id);
     CREATE INDEX IF NOT EXISTS idx_chats_user_id    ON chats(user_id);
-
-    INSERT OR IGNORE INTO users (id) VALUES (1);
   `);
 }

@@ -1,26 +1,32 @@
 import Fastify from 'fastify';
 import { config } from './config.js';
-import { authPreHandler } from './plugins/auth.js';
-import authRoute from './routes/auth.js';
+import { createAuthPreHandler } from './plugins/auth.js';
+import { createAuthRoutes } from './routes/auth.js';
 import chatsRoute from './routes/chats.js';
 import messagesRoute from './routes/messages.js';
+import { createSendCode, type SendCode } from './services/mail.js';
 
-export async function buildApp() {
+export interface BuildAppOptions {
+  sendCode?: SendCode;
+  now?: () => number;
+}
+
+export async function buildApp(options: BuildAppOptions = {}) {
   const isDev = config.NODE_ENV === 'development';
   const fastify = Fastify({
     logger: config.NODE_ENV === 'test' ? false : { level: isDev ? 'debug' : 'info' },
     bodyLimit: 102_400,
   });
 
-  if (isDev) {
-    const cors = await import('@fastify/cors');
-    await fastify.register(cors.default, { origin: config.CORS_ORIGIN });
-  }
+  const ctx = {
+    now: options.now ?? Date.now,
+    sendCode: options.sendCode ?? createSendCode(fastify.log),
+  };
 
-  fastify.register(authRoute);
+  fastify.register(createAuthRoutes(ctx));
 
   fastify.register(async (app) => {
-    app.addHook('preHandler', authPreHandler);
+    app.addHook('preHandler', createAuthPreHandler(ctx));
     app.register(chatsRoute);
     app.register(messagesRoute);
   });
