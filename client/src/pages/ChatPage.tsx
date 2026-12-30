@@ -243,6 +243,7 @@ export default function ChatPage({ email }: { email: string }) {
           ],
         }}
         welcomeConfig={WELCOME}
+        disclaimerProps={{ variant: 'caption-2' }}
         preserveDrafts
         showActionsOnHover={!isMobile}
         shouldParseIncompleteMarkdown={status === 'streaming'}

@@ -11,3 +11,10 @@ body {
 .dx-auth-brand {
   text-align: center;
 }
+
+/* Safari на iPhone увеличивает страницу при фокусе на поле, где шрифт меньше 16px. */
+@media (pointer: coarse) {
+  .g-text-input input.g-text-input__control {
+    font-size: 16px;
+  }
+}
