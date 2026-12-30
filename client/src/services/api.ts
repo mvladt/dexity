@@ -1,48 +1,58 @@
 import { useAuthStore } from '../stores/authStore';
 
-const BASE = import.meta.env.VITE_API_URL ?? '';
-
-function getHeaders(withContentType = true): HeadersInit {
-  const token = useAuthStore.getState().token;
-  const headers: Record<string, string> = {};
-  if (withContentType) headers['Content-Type'] = 'application/json';
-  if (token) headers['Authorization'] = `Bearer ${token}`;
-  return headers;
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+    public readonly code?: string,
+  ) {
+    super(message);
+  }
 }
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (res.status === 401) {
-    useAuthStore.getState().clearToken();
-    window.location.href = '/login';
-    throw new Error('Unauthorized');
+    useAuthStore.getState().clearAuth();
+    if (window.location.pathname !== '/login') {
+      window.location.href = '/login';
+    }
+    throw new ApiError('Требуется вход', 401, 'unauthorized');
   }
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error((body as { error?: string }).error ?? `HTTP ${res.status}`);
+    const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+    throw new ApiError(body.error ?? `HTTP ${res.status}`, res.status, body.code);
   }
   return res.json() as Promise<T>;
 }
 
+function headers(withContentType = true): HeadersInit {
+  return withContentType ? { 'Content-Type': 'application/json' } : {};
+}
+
 export const api = {
   get: <T>(path: string) =>
-    fetch(`${BASE}${path}`, { headers: getHeaders(false) }).then((r) => handleResponse<T>(r)),
+    fetch(path, { headers: headers(false), credentials: 'same-origin' }).then((r) =>
+      handleResponse<T>(r),
+    ),
 
   post: <T>(path: string, body: unknown) =>
-    fetch(`${BASE}${path}`, {
+    fetch(path, {
       method: 'POST',
-      headers: getHeaders(),
+      headers: headers(),
+      credentials: 'same-origin',
       body: JSON.stringify(body),
     }).then((r) => handleResponse<T>(r)),
 
   patch: <T>(path: string, body: unknown) =>
-    fetch(`${BASE}${path}`, {
+    fetch(path, {
       method: 'PATCH',
-      headers: getHeaders(),
+      headers: headers(),
+      credentials: 'same-origin',
       body: JSON.stringify(body),
     }).then((r) => handleResponse<T>(r)),
 
   delete: <T>(path: string) =>
-    fetch(`${BASE}${path}`, { method: 'DELETE', headers: getHeaders(false) }).then((r) =>
-      handleResponse<T>(r),
+    fetch(path, { method: 'DELETE', headers: headers(false), credentials: 'same-origin' }).then(
+      (r) => handleResponse<T>(r),
     ),
 };

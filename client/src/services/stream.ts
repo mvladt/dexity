@@ -1,8 +1,6 @@
 import type { Message, Part, SSEEvent } from '../types';
 import { useAuthStore } from '../stores/authStore';
 
-const BASE = import.meta.env.VITE_API_URL ?? '';
-
 type ErrorCode = Extract<SSEEvent, { type: 'error' }>['code'];
 
 interface StreamCallbacks {
@@ -18,17 +16,14 @@ export async function streamMessages(
   content: string,
   callbacks: StreamCallbacks,
 ): Promise<void> {
-  const token = useAuthStore.getState().token;
   const signal = callbacks.signal;
 
   let res: Response;
   try {
-    res = await fetch(`${BASE}/api/chats/${chatId}/messages/stream`, {
+    res = await fetch(`/api/chats/${chatId}/messages/stream`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
       body: JSON.stringify({
         content,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -43,7 +38,7 @@ export async function streamMessages(
 
   if (!res.ok) {
     if (res.status === 401) {
-      useAuthStore.getState().clearToken();
+      useAuthStore.getState().clearAuth();
       window.location.href = '/login';
       callbacks.onError('server', 'Unauthorized');
     } else if (res.status === 404) {
