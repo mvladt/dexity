@@ -7,7 +7,12 @@
   --g-aikit-empty-container-suggestions-align-self: center;
 }
 
-/* Длинный адрес почты переносится, а не уезжает за край меню. */
+/* Длинный адрес почты переносится, а не уезжает за край меню и экрана. */
+.g-menu {
+  max-width: min(360px, calc(100vw - var(--g-spacing-8)));
+}
+
+.g-menu-item,
 .g-aikit-header__menu-item span {
   min-width: 0;
   white-space: normal;

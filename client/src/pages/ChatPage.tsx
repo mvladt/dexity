@@ -103,7 +103,12 @@ export default function ChatPage({ email }: { email: string }) {
       if (emptyChatId === null) return refresh();
       // Пустой чат в истории не оставляем.
       setChats((list) => list.filter((c) => c.id !== emptyChatId));
-      if (window.location.pathname === `/chat/${emptyChatId}`) goHome();
+      if (window.location.pathname === `/chat/${emptyChatId}`) {
+        goHome();
+        // Быстрый отказ приходит раньше, чем отрисуется /chat/:id: для эффекта адрес
+        // не изменится, поэтому чат закрываем сами.
+        open(null);
+      }
       void api.delete(`/api/chats/${emptyChatId}`).finally(refresh);
     },
   });
