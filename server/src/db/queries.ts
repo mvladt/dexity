@@ -62,8 +62,15 @@ export function listMessages(chatId: number): MessageRow[] {
     .all(chatId) as unknown as MessageRow[];
 }
 
-export function insertUserMessage(chatId: number, content: string): void {
-  sqlite.prepare(`INSERT INTO messages (chat_id, role, content) VALUES (?, 'user', ?)`).run(chatId, content);
+export function insertUserMessage(chatId: number, content: string): number {
+  const row = sqlite
+    .prepare(`INSERT INTO messages (chat_id, role, content) VALUES (?, 'user', ?) RETURNING id`)
+    .get(chatId, content) as { id: number };
+  return row.id;
+}
+
+export function deleteUserMessage(id: number): void {
+  sqlite.prepare(`DELETE FROM messages WHERE id = ? AND role = 'user'`).run(id);
 }
 
 export function insertAssistantMessage(

@@ -115,11 +115,12 @@ function buildThinkingPart(text: string, isLast: boolean) {
 
 // Единый конвертер parts → AIKit: используется и для стрима, и для истории.
 function partsToAikitContent(parts: Part[], streaming = false): TAssistantMessageContent {
+  const list = parts.filter((p): p is Part => Boolean(p));
   const result: TAssistantMessageContent = [];
-  for (let i = 0; i < parts.length; i++) {
-    const p = parts[i];
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i];
     if (p.type === 'thinking') {
-      result.push(buildThinkingPart(p.text, streaming && i === parts.length - 1));
+      result.push(buildThinkingPart(p.text, streaming && i === list.length - 1));
     } else if (p.type === 'search') {
       result.push(buildSearchPart(p));
     } else if (p.type === 'read') {
@@ -174,13 +175,14 @@ export function ChatStream({ chatId, onUserMessage }: Props) {
   const cancel = useStreamStore((s) => s.cancel);
   const error = useStreamStore((s) => s.error);
 
+  const hasParts = parts.some(Boolean);
   const streamingParts = partsToAikitContent(parts, true);
 
   // Пока стрим запущен, но ни одного парта ещё нет — не показываем пустой
   // assistant-пузырь. Вместо него aikit нарисует Loader (status='submitted').
   const displayMessages: TChatMessage[] = [
     ...messages.map((m) => toAikitMessage(m)),
-    ...(streaming && parts.length > 0
+    ...(streaming && hasParts
       ? [
           {
             role: 'assistant' as const,
@@ -197,7 +199,7 @@ export function ChatStream({ chatId, onUserMessage }: Props) {
   // Debounce лоадера: показываем 'submitted' только если стрим висит без
   // контента дольше LOADER_DELAY_MS. Ответ обычно приходит быстро, и
   // без задержки лоадер мелькал бы на долю секунды.
-  const isWaitingFirstToken = streaming && parts.length === 0;
+  const isWaitingFirstToken = streaming && !hasParts;
   const [showSubmittedLoader, setShowSubmittedLoader] = useState(false);
   useEffect(() => {
     if (!isWaitingFirstToken) {
@@ -213,7 +215,7 @@ export function ChatStream({ chatId, onUserMessage }: Props) {
   const chatStatus = error
     ? 'error'
     : streaming
-      ? parts.length > 0
+      ? hasParts
         ? 'streaming'
         : showSubmittedLoader
           ? 'submitted'

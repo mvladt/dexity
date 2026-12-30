@@ -36,7 +36,10 @@ export const useStreamStore = create<StreamStore>()((set, get) => ({
     abortController = null;
 
     const chatId = useChatStore.getState().activeChat?.id;
-    const parts = get().parts;
+    const parts = get().parts.filter(
+      (p): p is Part =>
+        !!p && !((p.type === 'search' || p.type === 'read') && p.status === 'loading'),
+    );
     if (chatId && hasPartial(parts)) {
       useChatStore.getState().appendMessage({
         id: Date.now(),

@@ -404,7 +404,6 @@ test('«Стоп» сохраняет частичный ответ и след�
   assert.equal(history.length, 2);
   assert.deepEqual(history[1].parts, [
     { type: 'thinking', text: 'Думаю' },
-    { type: 'search', status: 'loading', queries: ['частичный поиск'], sources: [] },
     { type: 'text', text: 'Начало ответа', citations: [] },
   ]);
 
@@ -416,9 +415,9 @@ test('«Стоп» сохраняет частичный ответ и след�
   assert.deepEqual(nextInput[0], { role: 'user', content: 'Стоп вопрос' });
   assert.equal(nextInput[1].type, 'reasoning');
   assert.equal(nextInput[1].content[0].text, 'Думаю');
-  assert.equal(nextInput[2].type, 'web_search_call');
-  assert.equal(nextInput[3].type, 'message');
-  assert.equal(nextInput[3].content[0].text, 'Начало ответа');
+  assert.equal(nextInput[2].type, 'message');
+  assert.equal(nextInput[2].content[0].text, 'Начало ответа');
+  assert.ok(!nextInput.some((x: any) => x.type === 'web_search_call'));
   assert.deepEqual(nextInput.at(-1), { role: 'user', content: 'Следующий вопрос' });
 });
 
@@ -456,7 +455,7 @@ test('429 показывает понятную ошибку, а повтор н
   assert.equal(afterRetry.filter((m: any) => m.role === 'user').length, 1);
 });
 
-test('отказ модерации возвращает понятную ошибку', async () => {
+test('отказ модерации возвращает ошибку и удаляет вопрос из чата', async () => {
   const chat = await createChat();
 
   queue.push((_req, res) => {
@@ -469,4 +468,20 @@ test('отказ модерации возвращает понятную оши
   assert.ok(err);
   assert.equal(err.code, 'moderation');
   assert.match(err.message, /модерац/);
+
+  const afterReject = await (await api(`/api/chats/${chat.id}/messages`)).json();
+  assert.equal(afterReject.length, 0);
+
+  queue.push((_req, r) => sendSSE(r, events2));
+  const res2 = await streamChat(chat.id, 'Нормальный вопрос');
+  const nextEvents = await collectSSE(res2);
+  assert.ok(nextEvents.some((e) => e.type === 'done'));
+
+  const nextReq = requests.at(-1);
+  assert.deepEqual(nextReq.input, [{ role: 'user', content: 'Нормальный вопрос' }]);
+
+  const history = await (await api(`/api/chats/${chat.id}/messages`)).json();
+  assert.equal(history.length, 2);
+  assert.equal(history[0].parts[0].text, 'Нормальный вопрос');
+  assert.ok(!JSON.stringify(history).includes('Запрещённый вопрос'));
 });

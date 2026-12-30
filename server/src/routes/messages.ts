@@ -1,29 +1,24 @@
 import type { FastifyPluginAsync } from 'fastify';
-import type { ServerResponse } from 'node:http';
 import { z } from 'zod';
 import type { Message, SSEEvent } from '../../../shared/types.js';
 import {
   getChatId,
   listMessages,
   insertUserMessage,
+  deleteUserMessage,
   insertAssistantMessage,
   touchChat,
   retitleChat,
   type MessageRow,
 } from '../db/queries.js';
+import { DeepSeekHttpError } from '../services/llm.js';
+import { outputToParts, type DeepSeekItem } from '../services/parts.js';
 import {
-  streamResponse,
-  DeepSeekHttpError,
-  type DeepSeekEvent,
-} from '../services/llm.js';
-import {
-  itemToPart,
-  outputToParts,
-  reasoningText,
-  messageText,
-  messageAnnotations,
-  type DeepSeekItem,
-} from '../services/parts.js';
+  runResponseStream,
+  partialOutputFromItems,
+  writeSSE,
+  StreamFailedError,
+} from '../services/response.js';
 import { config } from '../config.js';
 
 const chatIdSchema = z.coerce.number().int().positive();
@@ -33,12 +28,6 @@ const streamBodySchema = z.object({
 });
 
 type ErrorCode = Extract<SSEEvent, { type: 'error' }>['code'];
-
-class StreamFailedError extends Error {
-  constructor(public readonly detail: unknown) {
-    super('DeepSeek response failed');
-  }
-}
 
 function isValidTimeZone(tz?: string): boolean {
   if (!tz) return false;
@@ -106,15 +95,6 @@ function historyToInput(rows: MessageRow[]): unknown[] {
   return input;
 }
 
-function writeSSE(raw: ServerResponse, event: SSEEvent) {
-  if (raw.destroyed || raw.writableEnded) return;
-  try {
-    raw.write(`data: ${JSON.stringify(event)}\n\n`);
-  } catch {
-    // соединение уже закрыто
-  }
-}
-
 function mapError(err: unknown): { code: ErrorCode; message: string; log: Record<string, unknown> } {
   if (err instanceof DeepSeekHttpError) {
     const detail = err.body.slice(0, 500);
@@ -154,44 +134,6 @@ function mapError(err: unknown): { code: ErrorCode; message: string; log: Record
   };
 }
 
-// Собирает частичный output для сохранения при обрыве/«Стоп» в форме, которую
-// DeepSeek принимает обратно в input на следующем ходу.
-function buildPartialOutput(
-  items: Map<number, DeepSeekItem>,
-  accText: Map<number, string>,
-  accAnnotations: Map<number, any[]>,
-): DeepSeekItem[] {
-  const output: DeepSeekItem[] = [];
-  for (const idx of [...items.keys()].sort((a, b) => a - b)) {
-    const item = items.get(idx)!;
-    if (item.type === 'reasoning') {
-      const text = accText.get(idx) ?? reasoningText(item);
-      if (!text) continue;
-      output.push({
-        ...item,
-        status: 'completed',
-        content: [{ type: 'reasoning_text', text }],
-        summary: Array.isArray(item.summary) ? item.summary : [],
-      });
-    } else if (item.type === 'message') {
-      const text = accText.get(idx) ?? messageText(item);
-      if (!text) continue;
-      const finalAnnotations = messageAnnotations(item);
-      const annotations = finalAnnotations.length ? finalAnnotations : (accAnnotations.get(idx) ?? []);
-      output.push({
-        ...item,
-        status: 'completed',
-        role: 'assistant',
-        content: [{ type: 'output_text', text, annotations, logprobs: [] }],
-        phase: item.phase ?? 'final_answer',
-      });
-    } else {
-      output.push(item);
-    }
-  }
-  return output;
-}
-
 const messagesRoute: FastifyPluginAsync = async (fastify) => {
   fastify.get('/api/chats/:chatId/messages', async (request, reply) => {
     const idResult = chatIdSchema.safeParse((request.params as { chatId: string }).chatId);
@@ -222,9 +164,7 @@ const messagesRoute: FastifyPluginAsync = async (fastify) => {
     const isRetry = last?.role === 'user' && last.content === userContent;
     const userMessagesBefore = history.filter((m) => m.role === 'user').length - (isRetry ? 1 : 0);
 
-    if (!isRetry) {
-      insertUserMessage(chatId, userContent);
-    }
+    const userMessageId = isRetry ? last!.id : insertUserMessage(chatId, userContent);
 
     const input = historyToInput(history);
     if (!isRetry) input.push({ role: 'user', content: userContent });
@@ -252,10 +192,8 @@ const messagesRoute: FastifyPluginAsync = async (fastify) => {
     request.raw.on('aborted', onClose);
 
     const items = new Map<number, DeepSeekItem>();
-    const accText = new Map<number, string>();
-    const accAnnotations = new Map<number, any[]>();
-
     let saved = false;
+
     async function persistAssistant(
       output: DeepSeekItem[],
     ): Promise<{ message: Message; chatTitle?: string } | null> {
@@ -282,101 +220,14 @@ const messagesRoute: FastifyPluginAsync = async (fastify) => {
       };
     }
 
-    function ensureItem(outputIndex: number, event: DeepSeekEvent): DeepSeekItem {
-      let item = items.get(outputIndex);
-      if (item) return item;
-      if (event.type.startsWith('response.reasoning_text')) {
-        item = { type: 'reasoning', status: 'in_progress', content: [], summary: [] };
-      } else {
-        item = {
-          type: 'message',
-          status: 'in_progress',
-          role: 'assistant',
-          content: [{ type: 'output_text', text: '', annotations: [], logprobs: [] }],
-        };
-      }
-      items.set(outputIndex, item);
-      accText.set(outputIndex, '');
-      accAnnotations.set(outputIndex, []);
-      const part = itemToPart(item);
-      if (part) writeSSE(reply.raw, { type: 'part', index: outputIndex, part });
-      return item;
-    }
-
     try {
-      let finalOutput: DeepSeekItem[] | null = null;
-
-      for await (const event of streamResponse({
+      const finalOutput = await runResponseStream({
         instructions: buildInstructions(timeZone),
         input,
         signal: abort.signal,
-      })) {
-        if (abort.signal.aborted) break;
-
-        if (event.type === 'response.output_item.added') {
-          const idx = Number(event.output_index);
-          const item = event.item as DeepSeekItem;
-          items.set(idx, item);
-          if (item.type === 'reasoning') {
-            accText.set(idx, reasoningText(item));
-          } else if (item.type === 'message') {
-            accText.set(idx, messageText(item));
-            accAnnotations.set(idx, messageAnnotations(item));
-          }
-          const part = itemToPart(item);
-          if (part) writeSSE(reply.raw, { type: 'part', index: idx, part });
-        } else if (event.type === 'response.reasoning_text.delta') {
-          const idx = Number(event.output_index);
-          ensureItem(idx, event);
-          const delta = String(event.delta ?? '');
-          accText.set(idx, (accText.get(idx) ?? '') + delta);
-          writeSSE(reply.raw, { type: 'delta', index: idx, delta });
-        } else if (event.type === 'response.output_text.delta') {
-          const idx = Number(event.output_index);
-          ensureItem(idx, event);
-          const delta = String(event.delta ?? '');
-          accText.set(idx, (accText.get(idx) ?? '') + delta);
-          writeSSE(reply.raw, { type: 'delta', index: idx, delta });
-        } else if (event.type === 'response.output_text.annotation.added') {
-          const idx = Number(event.output_index);
-          const list = accAnnotations.get(idx) ?? [];
-          if (event.annotation) list.push(event.annotation);
-          accAnnotations.set(idx, list);
-          const item = items.get(idx);
-          if (item?.type === 'message') {
-            const updated: DeepSeekItem = {
-              ...item,
-              content: [
-                {
-                  type: 'output_text',
-                  text: accText.get(idx) ?? messageText(item),
-                  annotations: list,
-                  logprobs: [],
-                },
-              ],
-            };
-            const part = itemToPart(updated);
-            if (part) writeSSE(reply.raw, { type: 'part', index: idx, part });
-          }
-        } else if (event.type === 'response.output_item.done') {
-          const idx = Number(event.output_index);
-          const item = event.item as DeepSeekItem;
-          items.set(idx, item);
-          if (item.type === 'reasoning') {
-            accText.set(idx, reasoningText(item));
-          } else if (item.type === 'message') {
-            accText.set(idx, messageText(item));
-            accAnnotations.set(idx, messageAnnotations(item));
-          }
-          const part = itemToPart(item);
-          if (part) writeSSE(reply.raw, { type: 'part', index: idx, part });
-        } else if (event.type === 'response.completed' || event.type === 'response.incomplete') {
-          finalOutput = Array.isArray(event.response?.output) ? event.response.output : [];
-          break;
-        } else if (event.type === 'response.failed' || event.type === 'error') {
-          throw new StreamFailedError(event.response?.error ?? event.error ?? event);
-        }
-      }
+        raw: reply.raw,
+        items,
+      });
 
       if (abort.signal.aborted) return;
       if (!finalOutput || finalOutput.length === 0) {
@@ -394,12 +245,15 @@ const messagesRoute: FastifyPluginAsync = async (fastify) => {
     } catch (err) {
       if (abort.signal.aborted) return;
       const mapped = mapError(err);
+      if (mapped.code === 'moderation') {
+        deleteUserMessage(userMessageId);
+      }
       request.log.error(mapped.log, 'DeepSeek stream failed');
       writeSSE(reply.raw, { type: 'error', code: mapped.code, message: mapped.message });
     } finally {
       clearInterval(pingInterval);
       if (abort.signal.aborted && !saved) {
-        const partial = buildPartialOutput(items, accText, accAnnotations);
+        const partial = partialOutputFromItems(items);
         if (partial.length > 0) {
           try {
             await persistAssistant(partial);
