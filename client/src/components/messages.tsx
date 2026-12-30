@@ -6,7 +6,7 @@ import type {
   TMessageContentUnion,
 } from '@gravity-ui/aikit';
 import { Globe, Magnifier } from '@gravity-ui/icons';
-import { Flex, Icon, Link } from '@gravity-ui/uikit';
+import { Flex, Icon, Link, Text } from '@gravity-ui/uikit';
 import type { Message, Part, SearchSource } from '../types';
 
 // Сервер отдаёт время из SQLite — это UTC без пометки о поясе.
@@ -46,13 +46,8 @@ function SourcesList({ sources }: { sources: SearchSource[] }) {
   );
 }
 
-// Длинный запрос обрезаем: шапка инструмента в AIKit не умеет многоточие.
-const QUERY_MAX_LEN = 48;
-
 function searchHeader({ status, queries, sources }: Extract<Part, { type: 'search' }>): string {
-  const query = queries.join(' · ');
-  if (query.length > QUERY_MAX_LEN) return `${query.slice(0, QUERY_MAX_LEN).trimEnd()}…`;
-  if (query) return query;
+  if (queries.length > 0) return queries.join(' · ');
   if (status === 'loading') return 'Поиск…';
   if (status === 'error') return 'Поиск не сработал';
   return sources.length > 0 ? `Источников: ${sources.length}` : 'Источники не найдены';
@@ -77,7 +72,7 @@ function toContent(part: Part, thinkingNow: boolean): TMessageContentUnion {
           toolName: 'Поиск',
           toolIcon: <Icon data={Magnifier} />,
           status: part.status,
-          headerContent: searchHeader(part),
+          headerContent: <Text ellipsis>{searchHeader(part)}</Text>,
           bodyContent: part.sources.length > 0 ? <SourcesList sources={part.sources} /> : null,
         },
       };
@@ -88,7 +83,11 @@ function toContent(part: Part, thinkingNow: boolean): TMessageContentUnion {
           toolName: 'Чтение',
           toolIcon: <Icon data={Globe} />,
           status: part.status,
-          headerContent: <ExternalLink href={part.url}>{hostOf(part.url)}</ExternalLink>,
+          headerContent: (
+            <Text ellipsis>
+              <ExternalLink href={part.url}>{hostOf(part.url)}</ExternalLink>
+            </Text>
+          ),
         },
       };
     case 'text':

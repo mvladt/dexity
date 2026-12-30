@@ -35,15 +35,10 @@ const WELCOME = {
 // Порог, с которого ChatContainer показывает историю боковой панелью.
 const MOBILE_QUERY = '(max-width: 719px)';
 
-function useIsMobile(): boolean {
-  return useSyncExternalStore(
-    (notify) => {
-      const media = window.matchMedia(MOBILE_QUERY);
-      media.addEventListener('change', notify);
-      return () => media.removeEventListener('change', notify);
-    },
-    () => window.matchMedia(MOBILE_QUERY).matches,
-  );
+function watchMobile(notify: () => void) {
+  const media = window.matchMedia(MOBILE_QUERY);
+  media.addEventListener('change', notify);
+  return () => media.removeEventListener('change', notify);
 }
 
 function toast(title: string) {
@@ -60,7 +55,7 @@ export function ChatPage() {
 
   const email = useAuthStore((s) => s.user?.email ?? '');
   const logout = useAuthStore((s) => s.logout);
-  const isMobile = useIsMobile();
+  const isMobile = useSyncExternalStore(watchMobile, () => window.matchMedia(MOBILE_QUERY).matches);
   const [chats, setChats] = useState<Chat[]>([]);
 
   const refreshChats = () => {

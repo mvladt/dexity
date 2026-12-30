@@ -71,10 +71,20 @@ export function useConversation({ onCreated, onReplyEnd, onNotFound }: Callbacks
       });
   };
 
+  const abortReply = () => {
+    const session = current.current;
+    if (!session?.stream) return;
+    session.stream.abort();
+    session.stream = null;
+    // Сервер сохраняет оборванный ответ и называет чат уже после разрыва соединения,
+    // поэтому список чатов перечитываем не сразу.
+    setTimeout(onReplyEnd, 1000);
+  };
+
   // Открывает чат; ответ в прошлом чате останавливается, сервер сохраняет написанное.
   const open = (chatId: number | null) => {
     if (current.current?.chatId === chatId) return;
-    current.current?.stream?.abort();
+    abortReply();
     const session: Session = { chatId, loading: chatId !== null, stream: null };
     current.current = session;
     if (chatId === null) setState(emptyState(null));
@@ -162,10 +172,8 @@ export function useConversation({ onCreated, onReplyEnd, onNotFound }: Callbacks
   };
 
   const stop = () => {
-    const session = current.current;
-    if (!session?.stream) return;
-    session.stream.abort();
-    session.stream = null;
+    if (!current.current?.stream) return;
+    abortReply();
     setState((s) => {
       const parts = s.reply?.parts.filter((p) => p && isFinished(p)) ?? [];
       const messages =
@@ -174,7 +182,6 @@ export function useConversation({ onCreated, onReplyEnd, onNotFound }: Callbacks
           : s.messages;
       return { ...s, reply: null, messages };
     });
-    onReplyEnd();
   };
 
   return { state, open, send, stop };
