@@ -250,10 +250,7 @@ const messagesRoute: FastifyPluginAsync<{ now: () => number }> = async (fastify,
           const costUsd = outcome.usage
             ? usageCostUsd(outcome.usage)
             : outcome.started
-              ? estimateCostUsd(
-                  instructions + JSON.stringify(input),
-                  JSON.stringify(completedOutput ?? [...items.values()]),
-                )
+              ? estimateCostUsd(instructions, input, completedOutput ?? [...items.values()])
               : 0;
           recordUsage(userId, costUsd, now());
         } catch (err) {

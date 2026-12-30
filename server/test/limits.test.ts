@@ -201,6 +201,107 @@ function lastCost(id: number): number | undefined {
   return row?.cost;
 }
 
+test('оценка обрыва считает поиск входом, а история с поиском не раздувает стоимость', async () => {
+  const { estimateCostUsd, usageCostUsd } = await import('../src/services/usage.js');
+
+  const instructions = 'и'.repeat(260);
+  const question = 'в'.repeat(40);
+  const search = {
+    type: 'web_search_call',
+    id: 's1',
+    status: 'completed',
+    kind: 'deep_search',
+    action: {
+      type: 'search',
+      queries: ['q'],
+      sources: [{ type: 'url', url: 'https://a.example', title: 'A', snippet: '' }],
+    },
+  };
+  const targetSearchJson = 23795;
+  search.action.sources[0].snippet = 's'.repeat(
+    targetSearchJson - JSON.stringify([search]).length,
+  );
+  assert.equal(JSON.stringify([search]).length, targetSearchJson);
+
+  const currentOutput = [
+    search,
+    {
+      type: 'reasoning',
+      id: 'r1',
+      status: 'completed',
+      content: [{ type: 'reasoning_text', text: 'р'.repeat(2398) }],
+      summary: [],
+    },
+    {
+      type: 'message',
+      id: 'm1',
+      status: 'completed',
+      role: 'assistant',
+      phase: 'final_answer',
+      content: [{ type: 'output_text', text: 'о'.repeat(70), annotations: [], logprobs: [] }],
+    },
+  ];
+  const estimated = estimateCostUsd(
+    instructions,
+    [{ role: 'user', content: question }],
+    currentOutput,
+  );
+  const real = usageCostUsd({
+    input_tokens: 62507,
+    input_tokens_details: { cached_tokens: 50176 },
+    output_tokens: 1248,
+  });
+  assert.ok(
+    estimated > real * 0.85 && estimated < real * 1.15,
+    `estimated=${estimated} real=${real}`,
+  );
+
+  const pastSearch = {
+    type: 'web_search_call',
+    status: 'completed',
+    action: {
+      type: 'search',
+      queries: ['q'],
+      sources: [{ url: 'https://b.example', title: 'B', snippet: 'x'.repeat(100000) }],
+    },
+  };
+  const pastReasoning = {
+    type: 'reasoning',
+    content: [{ type: 'reasoning_text', text: 'р'.repeat(100000) }],
+  };
+  const pastMessage = {
+    type: 'message',
+    content: [{ type: 'output_text', text: 'ответ 1', annotations: [], logprobs: [] }],
+  };
+  const currentMessage = [
+    {
+      type: 'message',
+      content: [{ type: 'output_text', text: 'ответ 2', annotations: [], logprobs: [] }],
+    },
+  ];
+  const withSearchHistory = estimateCostUsd(
+    instructions,
+    [
+      { role: 'user', content: 'вопрос 1' },
+      pastReasoning,
+      pastSearch,
+      pastMessage,
+      { role: 'user', content: 'вопрос 2' },
+    ],
+    currentMessage,
+  );
+  const onlyTextHistory = estimateCostUsd(
+    instructions,
+    [
+      { role: 'user', content: 'вопрос 1' },
+      pastMessage,
+      { role: 'user', content: 'вопрос 2' },
+    ],
+    currentMessage,
+  );
+  assert.equal(withSearchHistory, onlyTextHistory);
+});
+
 test('стоимость по usage, остановка и обрыв списываются, ошибка HTTP до потока — нет', async () => {
   now += 6 * HOUR;
   const email = 'cost@example.com';

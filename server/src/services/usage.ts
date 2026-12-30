@@ -1,5 +1,6 @@
 import type { Plan, UsageInfo } from '../../../shared/types.js';
 import { config } from '../config.js';
+import { messageText, reasoningText, type DeepSeekItem } from './parts.js';
 import {
   deleteUsageBefore,
   getTotalUsageSince,
@@ -43,8 +44,35 @@ export function usageCostUsd(usage: TokenUsage): number {
 // usage приходит только в response.completed/response.incomplete. Если ответ
 // остановили или оборвали, usage нет — берём простую оценку сверху по объёму
 // отправленного и полученного текста: один токен на два символа.
-export function estimateCostUsd(inputText: string, outputText: string): number {
-  const inputTokens = Math.ceil(inputText.length / 2);
+// Вход: instructions, вопросы, тексты прошлых message и JSON поисков текущего
+// ответа (DeepSeek не переносит в контекст прошлые reasoning/поиск).
+// Выход: только тексты reasoning и message текущего ответа.
+export function estimateCostUsd(
+  instructions: string,
+  input: unknown[],
+  outputItems: DeepSeekItem[],
+): number {
+  const inputParts = [instructions];
+  for (const raw of input) {
+    if (!raw || typeof raw !== 'object') continue;
+    const item = raw as DeepSeekItem;
+    if (item.role === 'user' && typeof item.content === 'string') {
+      inputParts.push(item.content);
+    } else if (item.type === 'message') {
+      inputParts.push(messageText(item));
+    }
+  }
+
+  const searches = outputItems.filter((item) => item.type === 'web_search_call');
+  if (searches.length > 0) inputParts.push(JSON.stringify(searches));
+
+  let outputText = '';
+  for (const item of outputItems) {
+    if (item.type === 'reasoning') outputText += reasoningText(item);
+    else if (item.type === 'message') outputText += messageText(item);
+  }
+
+  const inputTokens = Math.ceil(inputParts.join('').length / 2);
   const outputTokens = Math.ceil(outputText.length / 2);
   return (
     (inputTokens * INPUT_USD_PER_MILLION + outputTokens * OUTPUT_USD_PER_MILLION) / 1_000_000
