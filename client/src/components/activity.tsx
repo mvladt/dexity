@@ -27,7 +27,7 @@ function currentAction(parts: StepPart[]): string {
 
 function summary(parts: StepPart[]): string {
   const searches = parts.filter((p) => p.type === 'search').length;
-  const pages = parts.filter((p) => p.type === 'read').length;
+  const pages = parts.filter((p) => p.type === 'read' && p.status === 'success').length;
   return [searches && `Поисков: ${searches}`, pages && `страниц прочитано: ${pages}`]
     .filter(Boolean)
     .join(' · ');
