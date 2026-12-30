@@ -18,7 +18,6 @@ dexity/
 ├── client/   # React + Vite (FSD-архитектура)
 ├── server/   # Fastify + SQLite
 ├── shared/   # Общие TypeScript-типы
-├── specs/    # SDD-спецификации
 ├── nginx/
 └── deploy/
 ```
