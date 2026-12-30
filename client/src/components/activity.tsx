@@ -83,8 +83,6 @@ export function Activity({ parts, running }: { parts: StepPart[]; running: boole
     title: TITLES[part.type],
     // Размышление идёт, только пока за ним ничего не появилось.
     status: stepStatus(part, running && (part.type !== 'thinking' || i === parts.length - 1)),
-    content: part.type === 'thinking' ? part.text : undefined,
-    enabledCopy: part.type === 'thinking',
   }));
   const counts = summary(parts);
 

@@ -31,7 +31,9 @@ const VISIBLE = 4;
 function Numbered({ sources }: { sources: Source[] }) {
   return sources.map(({ n, url, title }) => (
     <Flex key={url} gap="spacing-2">
-      <Text color="secondary">[{n}]</Text>
+      <Text color="secondary" whiteSpace="nowrap">
+        [{n}]
+      </Text>
       <PageLink url={url} title={title} />
     </Flex>
   ));
