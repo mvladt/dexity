@@ -37,7 +37,7 @@ export function LoginPage() {
             Войти в Dexity
           </Text>
           <Text variant="body-2" color="secondary">
-            Персональный AI-чат на Yandex Cloud
+            Персональный AI-чат на DeepSeek
           </Text>
         </div>
 
@@ -75,8 +75,8 @@ export function LoginPage() {
 
         <div className="login-footer">
           Dexity v0.1 · Open Source ·{' '}
-          <a href="https://yandex.cloud/ru/services/yandexgpt" target="_blank" rel="noopener noreferrer">
-            Yandex Cloud AI Studio
+          <a href="https://www.deepseek.com" target="_blank" rel="noopener noreferrer">
+            DeepSeek
           </a>
         </div>
       </div>

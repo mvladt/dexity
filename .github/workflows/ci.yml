@@ -22,6 +22,8 @@ jobs:
         run: npm run typecheck
       - working-directory: server
         run: npm run build
+      - working-directory: server
+        run: npm test
 
   client:
     runs-on: ubuntu-24.04

@@ -1,33 +1,82 @@
-import OpenAI from 'openai';
-import type { ChatCompletionMessageParam, ChatCompletionTool } from 'openai/resources/chat/completions';
 import { config } from '../config.js';
 
-export type { ChatCompletionMessageParam as LLMMessage };
+const MODEL = 'deepseek-flash';
+const REASONING_EFFORT = 'low';
+const TOOLS = [{ type: 'deepseek_web_search' }, { type: 'deepseek_read_url' }];
 
-const client = new OpenAI({
-  baseURL: 'https://llm.api.cloud.yandex.net/v1',
-  apiKey: config.YC_API_KEY,
-});
+export interface DeepSeekEvent {
+  type: string;
+  [key: string]: any;
+}
 
-export async function streamChat(
-  messages: ChatCompletionMessageParam[],
-  signal?: AbortSignal,
-  model?: string,
-  tools?: ChatCompletionTool[],
-  toolChoice?: 'auto' | 'none' | 'required',
-) {
-  const modelId = model ?? config.MODEL_ID;
-  const fullModel = `gpt://${config.YC_FOLDER_ID}/${modelId}/latest`;
-  return client.chat.completions.create(
-    {
-      model: fullModel,
-      messages,
-      stream: true,
-      // Просим API вернуть реальный usage (prompt/completion tokens) — приходит
-      // в финальном чанке стрима с пустым choices.
-      stream_options: { include_usage: true },
-      ...(tools ? { tools, tool_choice: toolChoice ?? 'auto' } : {}),
+export class DeepSeekHttpError extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly body: string,
+  ) {
+    super(`DeepSeek HTTP ${status}`);
+  }
+}
+
+export async function* streamResponse(params: {
+  instructions: string;
+  input: unknown[];
+  signal: AbortSignal;
+}): AsyncGenerator<DeepSeekEvent> {
+  const response = await fetch(`${config.DEEPSEEK_BASE_URL.replace(/\/+$/, '')}/responses`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${config.DEEPSEEK_API_KEY}`,
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
     },
-    { signal },
-  );
+    body: JSON.stringify({
+      model: MODEL,
+      instructions: params.instructions,
+      input: params.input,
+      tools: TOOLS,
+      reasoning: { effort: REASONING_EFFORT },
+      stream: true,
+    }),
+    signal: params.signal,
+  });
+
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new DeepSeekHttpError(response.status, body);
+  }
+  if (!response.body) throw new Error('DeepSeek response has no body');
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      // { stream: true } корректно склеивает UTF-8 символы, разрезанные между чанками.
+      buffer += decoder.decode(value, { stream: true });
+
+      let nl: number;
+      while ((nl = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, nl).replace(/\r$/, '');
+        buffer = buffer.slice(nl + 1);
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (!data || data === '[DONE]') continue;
+        yield JSON.parse(data) as DeepSeekEvent;
+      }
+    }
+
+    buffer += decoder.decode();
+    const rest = buffer.trim();
+    if (rest.startsWith('data:')) {
+      const data = rest.slice(5).trim();
+      if (data && data !== '[DONE]') yield JSON.parse(data) as DeepSeekEvent;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
 }

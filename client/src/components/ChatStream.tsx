@@ -9,8 +9,8 @@ import type {
 import { Globe, Magnifier } from '@gravity-ui/icons';
 import { Icon } from '@gravity-ui/uikit';
 import { useChatStore } from '../stores/chatStore';
-import { useStreamStore, type StreamPart, type ToolState } from '../stores/streamStore';
-import type { Message, Source } from '../types';
+import { useStreamStore } from '../stores/streamStore';
+import type { Message, Part, SearchSource } from '../types';
 import { ChatComposer } from './ChatComposer';
 
 function hostOf(url: string): string {
@@ -21,13 +21,13 @@ function hostOf(url: string): string {
   }
 }
 
-function SourcesList({ sources }: { sources: Source[] }) {
+function SourcesList({ sources }: { sources: SearchSource[] }) {
   return (
     <ul className="dx-sources-list">
-      {sources.map((s) => {
+      {sources.map((s, i) => {
         const host = hostOf(s.url);
         return (
-          <li key={s.position}>
+          <li key={`${s.url}-${i}`}>
             <a href={s.url} target="_blank" rel="noopener noreferrer">
               <img
                 src={`https://www.google.com/s2/favicons?domain=${host}&sz=32`}
@@ -45,103 +45,67 @@ function SourcesList({ sources }: { sources: Source[] }) {
   );
 }
 
-type FetchToolState = Extract<ToolState, { kind: 'fetch' }>;
-type WebToolState = Extract<ToolState, { kind: 'web' }>;
-
-function buildFetchPart(tool: FetchToolState) {
-  const base = {
-    toolName: 'Запрос',
-    toolIcon: <Icon data={Globe} size={16} />,
-  };
-  // Показываем домен (полный URL бывает длинным — captcha, query-параметры).
-  // Домен всегда кликабелен и ведёт на точную страницу — на неудачном fetch это
-  // даже нужнее: можно глазами проверить, что там не загрузилось. Статус рисует ToolMessage.
-  const host = hostOf(tool.url);
-  const link = (
-    <a className="dx-fetch-link" href={tool.url} target="_blank" rel="noopener noreferrer">
-      {host}
-    </a>
-  );
-  if (tool.status !== 'success') {
-    return { type: 'tool' as const, data: { ...base, status: tool.status, headerContent: link } };
-  }
-  // На success рядом с доменом — длина извлечённого текста. Короткое число =
-  // сигнал мусора (капча/заглушка), даже под зелёной галочкой. Тело — сам текст,
-  // ровно то, что ушло в LLM: можно развернуть и проверить, что прочитала модель.
-  const content = tool.content ?? '';
-  const len = content.length;
-  const headerContent = (
-    <span className="dx-fetch-header">
-      {link}
-      <span className="dx-fetch-len">· {len.toLocaleString('ru-RU')} симв.</span>
-    </span>
-  );
-  return {
-    type: 'tool' as const,
-    data: {
-      ...base,
-      status: tool.status,
-      headerContent,
-      bodyContent: content ? <pre className="dx-fetch-content">{content}</pre> : null,
-      autoCollapseOnSuccess: true,
-    },
-  };
-}
-
-function buildToolPart(tool: ToolState) {
-  if (tool.kind === 'fetch') return buildFetchPart(tool);
-  return buildWebPart(tool);
-}
-
 // Длинный запрос обрезаем — плашка не должна растягиваться на весь экран.
 const QUERY_MAX_LEN = 64;
 function truncateQuery(query: string): string {
   return query.length > QUERY_MAX_LEN ? `${query.slice(0, QUERY_MAX_LEN).trimEnd()}…` : query;
 }
 
-function buildWebPart(tool: WebToolState) {
+function buildSearchPart(part: Extract<Part, { type: 'search' }>) {
   const base = {
     toolName: 'Поиск',
     toolIcon: <Icon data={Magnifier} size={16} />,
   };
-  // Показываем сам запрос. Если его нет (legacy-история) — откатываемся к статусным текстам.
-  const queryHeader = tool.query ? truncateQuery(tool.query) : null;
-  if (tool.status === 'loading') {
+  const queries = part.queries.join(' · ');
+  const header = queries ? truncateQuery(queries) : null;
+
+  if (part.status === 'loading') {
     return {
       type: 'tool' as const,
-      data: { ...base, status: 'loading' as const, headerContent: queryHeader ?? 'Поиск в Яндексе…' },
+      data: { ...base, status: 'loading' as const, headerContent: header ?? 'Поиск…' },
     };
   }
-  if (tool.status === 'error') {
+  if (part.status === 'error') {
     return {
       type: 'tool' as const,
-      data: {
-        ...base,
-        status: 'error' as const,
-        headerContent: queryHeader ?? 'Поиск не сработал',
-      },
+      data: { ...base, status: 'error' as const, headerContent: header ?? 'Поиск не сработал' },
     };
   }
-  // success
   return {
     type: 'tool' as const,
     data: {
       ...base,
       status: 'success' as const,
       headerContent:
-        queryHeader ??
-        (tool.sources.length > 0 ? `${tool.sources.length} источников` : 'Источники не найдены'),
-      bodyContent: tool.sources.length > 0 ? <SourcesList sources={tool.sources} /> : null,
-      autoCollapseOnSuccess: true,
+        header ?? (part.sources.length > 0 ? `${part.sources.length} источников` : 'Источники не найдены'),
+      bodyContent: part.sources.length > 0 ? <SourcesList sources={part.sources} /> : null,
     },
   };
 }
 
-function buildThinkingPart(content: string, isLast: boolean) {
+function buildReadPart(part: Extract<Part, { type: 'read' }>) {
+  const host = hostOf(part.url);
+  const link = (
+    <a className="dx-fetch-link" href={part.url} target="_blank" rel="noopener noreferrer">
+      {host}
+    </a>
+  );
+  return {
+    type: 'tool' as const,
+    data: {
+      toolName: 'Чтение',
+      toolIcon: <Icon data={Globe} size={16} />,
+      status: part.status,
+      headerContent: link,
+    },
+  };
+}
+
+function buildThinkingPart(text: string, isLast: boolean) {
   return {
     type: 'thinking' as const,
     data: {
-      content,
+      content: text,
       status: isLast ? ('thinking' as const) : ('thought' as const),
       defaultExpanded: false,
       enabledCopy: true,
@@ -149,76 +113,53 @@ function buildThinkingPart(content: string, isLast: boolean) {
   };
 }
 
-function partsToAikitContent(parts: StreamPart[]): TAssistantMessageContent {
+// Единый конвертер parts → AIKit: используется и для стрима, и для истории.
+function partsToAikitContent(parts: Part[], streaming = false): TAssistantMessageContent {
+  const list = parts.filter((p): p is Part => Boolean(p));
   const result: TAssistantMessageContent = [];
-  for (let i = 0; i < parts.length; i++) {
-    const p = parts[i];
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i];
     if (p.type === 'thinking') {
-      result.push(buildThinkingPart(p.content, i === parts.length - 1));
-    } else if (p.type === 'tool') {
-      result.push(buildToolPart(p.state));
+      result.push(buildThinkingPart(p.text, streaming && i === list.length - 1));
+    } else if (p.type === 'search') {
+      result.push(buildSearchPart(p));
+    } else if (p.type === 'read') {
+      result.push(buildReadPart(p));
     } else {
-      result.push({ type: 'text', data: { text: p.content } });
+      result.push({ type: 'text', data: { text: p.text } });
     }
   }
   return result;
 }
 
+function messageText(parts: Part[]): string {
+  return parts
+    .filter((p): p is Extract<Part, { type: 'text' }> => p.type === 'text')
+    .map((p) => p.text)
+    .join('\n');
+}
+
+// Экшены ответа ассистента: только копирование.
+function buildAssistantActions(text: string): BaseMessageAction[] {
+  return [{ actionType: 'copy', onClick: () => navigator.clipboard.writeText(text) }];
+}
+
 function toAikitMessage(msg: Message): TChatMessage {
-  const snapshot = msg.toolData?.parts;
-  const hasTool = !!(
-    msg.toolData?.calls?.length ||
-    msg.toolData?.sources?.length ||
-    msg.toolData?.parts?.some((p) => p.type === 'tool' || p.type === 'fetch')
-  );
-  if (msg.role === 'assistant' && (msg.thinking || hasTool)) {
-    const parts: TAssistantMessageContent = [];
-    if (snapshot?.length) {
-      // Полная последовательность парт в порядке появления (thinking₁, tool₁, thinking₂, …).
-      for (const p of snapshot) {
-        if (p.type === 'thinking') parts.push(buildThinkingPart(p.content, false));
-        else if (p.type === 'fetch')
-          parts.push(
-            buildFetchPart(
-              p.error
-                ? { kind: 'fetch', status: 'error', url: p.url }
-                : { kind: 'fetch', status: 'success', url: p.url, title: p.title, content: p.content },
-            ),
-          );
-        else parts.push(buildToolPart({ kind: 'web', status: 'success', query: p.query ?? '', sources: p.sources }));
-      }
-    } else {
-      // Legacy без снапшота: один склеенный thinking + либо calls (новый), либо плоский sources.
-      if (msg.thinking) parts.push(buildThinkingPart(msg.thinking, false));
-      if (msg.toolData?.calls?.length) {
-        for (const sources of msg.toolData.calls) {
-          parts.push(buildToolPart({ kind: 'web', status: 'success', query: '', sources }));
-        }
-      } else if (msg.toolData?.sources?.length) {
-        parts.push(buildToolPart({ kind: 'web', status: 'success', query: '', sources: msg.toolData.sources }));
-      }
-    }
-    parts.push({ type: 'text', data: { text: msg.content } });
+  if (msg.role === 'assistant') {
     return {
       role: 'assistant',
       id: String(msg.id),
       timestamp: msg.createdAt,
-      content: parts,
-      actions: buildAssistantActions(msg),
+      content: partsToAikitContent(msg.parts),
+      actions: buildAssistantActions(messageText(msg.parts)),
     };
   }
   return {
-    role: msg.role,
-    content: msg.content,
+    role: 'user',
+    content: messageText(msg.parts),
     id: String(msg.id),
     timestamp: msg.createdAt,
-    ...(msg.role === 'assistant' ? { actions: buildAssistantActions(msg) } : {}),
   };
-}
-
-// Экшены ответа ассистента: только копирование.
-function buildAssistantActions(msg: Message): BaseMessageAction[] {
-  return [{ actionType: 'copy', onClick: () => navigator.clipboard.writeText(msg.content) }];
 }
 
 interface Props {
@@ -234,16 +175,14 @@ export function ChatStream({ chatId, onUserMessage }: Props) {
   const cancel = useStreamStore((s) => s.cancel);
   const error = useStreamStore((s) => s.error);
 
-  // Парты собираются в порядке поступления: thinking, потом tool, потом
-  // снова thinking (если модель «думает» над результатом поиска), и так
-  // далее, заканчивается text-партом с финальным ответом.
-  const streamingParts = partsToAikitContent(parts);
+  const hasParts = parts.some(Boolean);
+  const streamingParts = partsToAikitContent(parts, true);
 
   // Пока стрим запущен, но ни одного парта ещё нет — не показываем пустой
   // assistant-пузырь. Вместо него aikit нарисует Loader (status='submitted').
   const displayMessages: TChatMessage[] = [
     ...messages.map((m) => toAikitMessage(m)),
-    ...(streaming && parts.length > 0
+    ...(streaming && hasParts
       ? [
           {
             role: 'assistant' as const,
@@ -258,9 +197,9 @@ export function ChatStream({ chatId, onUserMessage }: Props) {
   ];
 
   // Debounce лоадера: показываем 'submitted' только если стрим висит без
-  // контента дольше LOADER_DELAY_MS. Yandex часто отвечает за <500 мс, и
+  // контента дольше LOADER_DELAY_MS. Ответ обычно приходит быстро, и
   // без задержки лоадер мелькал бы на долю секунды.
-  const isWaitingFirstToken = streaming && parts.length === 0;
+  const isWaitingFirstToken = streaming && !hasParts;
   const [showSubmittedLoader, setShowSubmittedLoader] = useState(false);
   useEffect(() => {
     if (!isWaitingFirstToken) {
@@ -276,7 +215,7 @@ export function ChatStream({ chatId, onUserMessage }: Props) {
   const chatStatus = error
     ? 'error'
     : streaming
-      ? parts.length > 0
+      ? hasParts
         ? 'streaming'
         : showSubmittedLoader
           ? 'submitted'
@@ -296,7 +235,7 @@ export function ChatStream({ chatId, onUserMessage }: Props) {
     if (streaming) return;
     const lastUser = [...messages].reverse().find((m) => m.role === 'user');
     if (!lastUser) return;
-    await startStream(chatId, lastUser.content);
+    await startStream(chatId, messageText(lastUser.parts));
   };
 
   const { containerRef } = useSmartScroll<HTMLDivElement>({
