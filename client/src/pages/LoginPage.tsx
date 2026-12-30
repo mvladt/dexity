@@ -1,12 +1,9 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Icon, Text, TextInput } from '@gravity-ui/uikit';
-import { toaster } from '@gravity-ui/uikit/toaster-singleton';
-import { ArrowRight, ArrowRightFromSquare, Book } from '@gravity-ui/icons';
+import { ArrowRight } from '@gravity-ui/icons';
 import { useAuthStore } from '../stores/authStore';
 import { api } from '../services/api';
-
-const REPO_URL = 'https://github.com/mvladt/dexity';
 
 export function LoginPage() {
   const [token, setToken] = useState('');
@@ -75,38 +72,6 @@ export function LoginPage() {
             Войти
           </Button>
         </form>
-
-        <div className="login-divider">или</div>
-
-        <div className="login-extras">
-          <Button
-            view="outlined"
-            size="l"
-            width="max"
-            onClick={() =>
-              toaster.add({
-                name: 'docs-stub',
-                title: 'Доки пока нет :)',
-                theme: 'info',
-                autoHiding: 3000,
-              })
-            }
-          >
-            <Icon data={Book} size={14} />
-            Документация
-          </Button>
-          <Button
-            view="flat"
-            size="l"
-            width="max"
-            href={REPO_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Icon data={ArrowRightFromSquare} size={14} />
-            GitHub репозиторий
-          </Button>
-        </div>
 
         <div className="login-footer">
           Dexity v0.1 · Open Source ·{' '}

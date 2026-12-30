@@ -26,9 +26,6 @@ const MAX_FETCHES_PER_RESPONSE = 20;
 const chatIdSchema = z.coerce.number().int().positive();
 const streamBodySchema = z.object({
   content: z.string().min(1).max(10_000),
-  model: z.string().optional(),
-  systemPrompt: z.string().max(4000).optional(),
-  webSearch: z.boolean().optional(),
   timeZone: z.string().max(64).optional(),
 });
 
@@ -89,9 +86,6 @@ const messagesRoute: FastifyPluginAsync = async (fastify) => {
     const bodyResult = streamBodySchema.safeParse(request.body);
     if (!bodyResult.success) return reply.status(400).send({ error: 'Invalid request' });
     const userContent = bodyResult.data.content;
-    const modelOverride = bodyResult.data.model;
-    const systemPrompt = bodyResult.data.systemPrompt?.trim() || undefined;
-    const webSearchEnabled = bodyResult.data.webSearch === true;
     const timeZone = bodyResult.data.timeZone;
 
     if (getChatId(chatId) === undefined) return reply.status(404).send({ error: 'Chat not found' });
@@ -198,13 +192,8 @@ const messagesRoute: FastifyPluginAsync = async (fastify) => {
     }
 
     try {
-      // Одно system-сообщение, не два: шаблон промпта некоторых моделей
-      // (Qwen3.6 35B) требует ровно одно system-сообщение и падает с
-      // "System message must be at the beginning", если их два подряд.
-      const systemContent = [buildBaseSystem(timeZone), systemPrompt].filter(Boolean).join('\n\n');
-
       const llmMessages: ChatCompletionMessageParam[] = [
-        { role: 'system' as const, content: systemContent },
+        { role: 'system' as const, content: buildBaseSystem(timeZone) },
         ...history.map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content })),
         // При retry висячий вопрос уже последний в history — не дублируем.
         ...(isRetry ? [] : [{ role: 'user' as const, content: userContent }]),
@@ -218,14 +207,11 @@ const messagesRoute: FastifyPluginAsync = async (fastify) => {
         // в режиме 'none' эмулируют tool_call в обычном content через свой
         // внутренний DSML-формат, который OpenAI-обёртка не парсит.
         const isFinalRound = round === MAX_TOOL_ROUNDS - 1;
-        const tools =
-          webSearchEnabled && !isFinalRound && !forcedAnswer
-            ? [webSearchTool, webFetchTool]
-            : undefined;
+        const tools = !isFinalRound && !forcedAnswer ? [webSearchTool, webFetchTool] : undefined;
 
         let roundThinking = '';
 
-        const stream = await streamChat(llmMessages, abort.signal, modelOverride, tools);
+        const stream = await streamChat(llmMessages, abort.signal, undefined, tools);
 
         // Аккумулятор tool_calls по index (куски arguments приходят по частям)
         type AccToolCall = {

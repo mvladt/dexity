@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import { streamMessages } from '../services/stream';
 import { useChatStore } from './chatStore';
-import { useSettingsStore } from './settingsStore';
 import type { MessageToolData, PartSnapshot, Source, SSEEvent } from '../types';
 
 export type ToolState =
@@ -23,7 +22,6 @@ interface StreamStore {
   error: { code: 'auth' | 'quota' | 'server'; message: string } | null;
   startStream: (chatId: number, content: string) => Promise<void>;
   cancel: () => void;
-  clearError: () => void;
 }
 
 let abortController: AbortController | null = null;
@@ -69,8 +67,6 @@ export const useStreamStore = create<StreamStore>()((set, get) => ({
   ...INITIAL,
   error: null,
 
-  clearError: () => set({ error: null }),
-
   cancel: () => {
     abortController?.abort();
     abortController = null;
@@ -103,13 +99,8 @@ export const useStreamStore = create<StreamStore>()((set, get) => ({
     set({ streaming: true, ...INITIAL, error: null });
     const { appendMessage, patchChatTitle } = useChatStore.getState();
 
-    const { model, systemPrompt } = useSettingsStore.getState();
-
     await streamMessages(chatId, content, {
       signal: abortController.signal,
-      model,
-      systemPrompt: systemPrompt || undefined,
-      webSearch: true,
 
       onThinkingDelta: (delta) =>
         set((s) => {
@@ -167,7 +158,7 @@ export const useStreamStore = create<StreamStore>()((set, get) => ({
         });
       },
 
-      onDone: (fullContent, assistantMessageId, fullThinking, fullTool, chatTitle, usage) => {
+      onDone: (fullContent, assistantMessageId, fullThinking, fullTool, chatTitle) => {
         appendMessage({
           id: assistantMessageId,
           chatId,
@@ -175,8 +166,6 @@ export const useStreamStore = create<StreamStore>()((set, get) => ({
           content: fullContent,
           thinking: fullThinking ?? null,
           toolData: fullTool ?? null,
-          promptTokens: usage?.promptTokens ?? null,
-          completionTokens: usage?.completionTokens ?? null,
           createdAt: new Date().toISOString(),
         });
         if (chatTitle) patchChatTitle(chatId, chatTitle);
